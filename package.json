@@ -9,16 +9,14 @@
     "web:dev": "cd packages/web && bun run dev",
     "web:build": "cd packages/web && bun run build",
     "cli:dev": "cd packages/cli && bun run dev",
-    "cli:build": "cd packages/cli && bun run build"
+    "cli:build": "cd packages/cli && bun run build",
+    "registry:dev": "cd packages/registry && bun run dev"
   },
   "type": "module",
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "^1.4.5"
   },
   "peerDependencies": {
     "typescript": "^5"
-  },
-  "patchedDependencies": {
-    "giget@2.0.0": "patches/giget@2.0.0.patch"
   }
 }

@@ -8,6 +8,8 @@ import tailwindcss from '@tailwindcss/vite';
 // https://astro.build/config
 export default defineConfig({
   site: 'https://claude-plugins.dev',
+  // Astro 7 defaults to JSX whitespace rules, which drop spaces before inline links in our copy
+  compressHTML: true,
   integrations: [
     react(),
   ],

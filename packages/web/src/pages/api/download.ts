@@ -47,8 +47,8 @@ export const GET: APIRoute = async ({ request }) => {
 
 		const skill = await skillResponse.json();
 
-		// 4. Proxy to github-zip-api
-		const zipUrl = `https://github-zip-api.val.run/zip?source=${encodeURIComponent(skill.sourceUrl)}`;
+		// 4. Proxy to the registry's zip endpoint
+		const zipUrl = `${REGISTRY_BASE}/zip?source=${encodeURIComponent(skill.sourceUrl)}`;
 		const zipResponse = await fetch(zipUrl);
 
 		if (!zipResponse.ok) {

@@ -1,0 +1,315 @@
+import { parseSkillMd, transformToDbSkill } from "./skill-parser.ts";
+import type {
+  IndexSkillFilesResult,
+  ProcessedSkill,
+  SkillFileRef,
+} from "./types.ts";
+import { GitHubClient } from "../github.ts";
+import { db } from "../../db/client.ts";
+import { skills } from "../../db/schema.ts";
+import { inArray, sql } from "drizzle-orm";
+import { findDuplicates } from "./find-duplicates.ts";
+import { chunkArray, computeHash } from "../utils.ts";
+
+export type Logger = {
+  info: (message: string, data?: Record<string, unknown>) => void;
+  warn: (message: string, data?: Record<string, unknown>) => void;
+  error: (message: string, data?: Record<string, unknown>) => void;
+};
+
+export type IndexSkillFilesOptions = {
+  github: GitHubClient;
+  log: Logger;
+  dryRun?: boolean;
+};
+
+export async function indexSkillFiles(
+  refs: SkillFileRef[],
+  { github, log, dryRun = false }: IndexSkillFilesOptions,
+): Promise<IndexSkillFilesResult> {
+  const result: IndexSkillFilesResult = {
+    found: refs.length,
+    indexed: 0,
+    invalid: 0,
+    failed: 0,
+    skipped: 0,
+    unchanged: 0,
+    duplicatesMarked: 0,
+    skills: [],
+  };
+
+  if (refs.length === 0) {
+    log.info("No skill files to process");
+    return result;
+  }
+
+  log.info(`Processing ${refs.length} skill files...`);
+
+  const allProcessedSkills: ProcessedSkill[] = [];
+
+  const processResults = await Promise.allSettled(
+    refs.map(async (ref): Promise<{
+      status: "success" | "invalid" | "skipped";
+      reason?: string;
+      ref: SkillFileRef;
+      data?: ProcessedSkill;
+    }> => {
+      const content = await github.fetchFileContent(ref.repoFullName, ref.path);
+      const contentHash = computeHash(content);
+      const skillData = parseSkillMd(content, ref.repoFullName);
+
+      if (!contentHash || !skillData) {
+        return { status: "invalid", reason: "Invalid SKILL.md frontmatter", ref };
+      }
+
+      const repoMetadata = await github.fetchRepoMetadata(ref.repoFullName);
+      if (repoMetadata.fork) {
+        return { status: "skipped", reason: "fork", ref };
+      }
+
+      const directoryPath = ref.path.replace(/\/SKILL\.md$/, "");
+      const rawFileUrl = `https://raw.githubusercontent.com/${ref.repoFullName}/${repoMetadata.default_branch}/${ref.path}`;
+      const [repoOwner, repoName] = ref.repoFullName.split("/");
+
+      const dbSkill = transformToDbSkill(
+        skillData,
+        repoOwner,
+        repoName,
+        directoryPath,
+        ref.repoHtmlUrl,
+        repoMetadata.stargazers_count,
+        rawFileUrl,
+        repoMetadata.default_branch,
+        null,
+        contentHash,
+      );
+
+      return {
+        status: "success",
+        ref,
+        data: {
+          namespace: dbSkill.namespace,
+          contentHash,
+          firstCommitAt: null,
+          dbSkill,
+          repoOwner,
+          repoName,
+          repoFullName: ref.repoFullName,
+          path: ref.path,
+        },
+      };
+    }),
+  );
+
+  for (const processResult of processResults) {
+    if (processResult.status === "rejected") {
+      log.error("Failed to process skill file", { error: String(processResult.reason) });
+      result.failed++;
+      continue;
+    }
+
+    const value = processResult.value;
+
+    if (value.status === "invalid") {
+      log.warn(`Invalid SKILL.md from ${value.ref.repoFullName} ${value.ref.path}`);
+      result.invalid++;
+      result.skills.push({
+        namespace: `@${value.ref.repoFullName}/${value.ref.path.replace(/\/SKILL\.md$/, "").split("/").pop()}`,
+        repoFullName: value.ref.repoFullName,
+        path: value.ref.path,
+        status: "invalid",
+        reason: value.reason,
+      });
+      continue;
+    }
+
+    if (value.status === "skipped") {
+      log.info(`Skipped skill (${value.reason}): ${value.ref.repoFullName} ${value.ref.path}`);
+      result.skipped++;
+      result.skills.push({
+        namespace: `@${value.ref.repoFullName}/${value.ref.path.replace(/\/SKILL\.md$/, "").split("/").pop()}`,
+        repoFullName: value.ref.repoFullName,
+        path: value.ref.path,
+        status: "skipped",
+        reason: value.reason,
+      });
+      continue;
+    }
+
+    if (value.data) {
+      allProcessedSkills.push(value.data);
+    }
+  }
+
+  if (allProcessedSkills.length === 0) {
+    log.info("No valid skills to index");
+    return result;
+  }
+
+  log.info(`Collected ${allProcessedSkills.length} valid skills for batch processing`);
+
+  const namespaces = allProcessedSkills.map((s) => s.namespace);
+  const existingSkillsMap = new Map<
+    string,
+    { id: string; firstCommitAt: string | null; contentHash: string | null }
+  >();
+
+  for (const namespaceChunk of chunkArray(namespaces, 500)) {
+    const existingSkills = await db
+      .select({
+        id: skills.id,
+        namespace: skills.namespace,
+        firstCommitAt: skills.firstCommitAt,
+        contentHash: skills.contentHash,
+      })
+      .from(skills)
+      .where(inArray(skills.namespace, namespaceChunk));
+
+    for (const skill of existingSkills) {
+      existingSkillsMap.set(skill.namespace, {
+        id: skill.id,
+        firstCommitAt: skill.firstCommitAt,
+        contentHash: skill.contentHash,
+      });
+    }
+  }
+
+  log.info(`Found ${existingSkillsMap.size} existing skills in DB`);
+
+  for (const skill of allProcessedSkills) {
+    const existing = existingSkillsMap.get(skill.namespace);
+    if (existing?.firstCommitAt) {
+      skill.firstCommitAt = existing.firstCommitAt;
+    }
+  }
+
+  const skillsNeedingFirstCommit = allProcessedSkills.filter((s) => !s.firstCommitAt);
+
+  if (skillsNeedingFirstCommit.length > 0) {
+    log.info(`Fetching firstCommitAt for ${skillsNeedingFirstCommit.length} skills`);
+
+    const skillsByNamespace = new Map<string, ProcessedSkill>();
+    for (const skill of allProcessedSkills) {
+      skillsByNamespace.set(skill.namespace, skill);
+    }
+
+    for (const chunk of chunkArray(skillsNeedingFirstCommit, 50)) {
+      const commitResults = await Promise.allSettled(
+        chunk.map(async (skill) => {
+          const firstCommitAt = await github.fetchFirstCommitDate(skill.repoFullName, skill.path);
+          return { namespace: skill.namespace, firstCommitAt };
+        }),
+      );
+
+      for (const commitResult of commitResults) {
+        if (commitResult.status === "fulfilled" && commitResult.value.firstCommitAt) {
+          const skill = skillsByNamespace.get(commitResult.value.namespace);
+          if (skill) {
+            skill.firstCommitAt = commitResult.value.firstCommitAt;
+          }
+        }
+      }
+    }
+  }
+
+  const skillsWithDates = allProcessedSkills
+    .filter((s) => s.firstCommitAt)
+    .map((s) => ({
+      namespace: s.namespace,
+      contentHash: s.contentHash,
+      firstCommitAt: new Date(s.firstCommitAt!),
+    }));
+
+  const duplicateNamespaces = await findDuplicates(skillsWithDates);
+  result.duplicatesMarked = duplicateNamespaces.size;
+  log.info(`Found ${duplicateNamespaces.size} duplicates`);
+
+  const skillRecords = allProcessedSkills
+    .filter((skill) => {
+      const existing = existingSkillsMap.get(skill.namespace);
+      return !existing || existing.contentHash !== skill.contentHash;
+    })
+    .map((skill) => {
+      const existing = existingSkillsMap.get(skill.namespace);
+      const isDuplicate = duplicateNamespaces.has(skill.namespace);
+
+      return {
+        ...skill.dbSkill,
+        id: existing?.id ?? skill.dbSkill.id,
+        firstCommitAt: skill.firstCommitAt,
+        deleted: false,
+        duplicate: isDuplicate,
+      };
+    });
+
+  const unchangedCount = allProcessedSkills.length - skillRecords.length;
+  result.unchanged = unchangedCount;
+  log.info(`Skipped ${unchangedCount} unchanged skills`);
+
+  for (const skill of allProcessedSkills) {
+    const existing = existingSkillsMap.get(skill.namespace);
+    const isUnchanged = existing && existing.contentHash === skill.contentHash;
+    const relDir = skill.path.replace(/\/SKILL\.md$/, "");
+    const skillName = relDir === "" ? skill.repoName : relDir.split("/").pop() || skill.repoName;
+
+    result.skills.push({
+      namespace: skill.namespace,
+      repoFullName: skill.repoFullName,
+      path: skill.path,
+      status: isUnchanged ? "unchanged" : "indexed",
+      skillName,
+      name: skill.dbSkill.name,
+      description: skill.dbSkill.description,
+      relDir: relDir || ".",
+      sourceUrl: skill.dbSkill.sourceUrl,
+    });
+  }
+
+  if (dryRun) {
+    log.info(`Dry run: would upsert ${skillRecords.length} skills`);
+    result.indexed = skillRecords.length;
+    return result;
+  }
+
+  for (const chunk of chunkArray(skillRecords, 100)) {
+    try {
+      await db
+        .insert(skills)
+        .values(chunk)
+        .onConflictDoUpdate({
+          target: [skills.namespace],
+          set: {
+            name: sql`excluded.name`,
+            description: sql`excluded.description`,
+            version: sql`excluded.version`,
+            dependencies: sql`excluded.dependencies`,
+            sourceUrl: sql`excluded.source_url`,
+            stars: sql`excluded.stars`,
+            metadata: sql`excluded.metadata`,
+            updatedAt: sql`CURRENT_TIMESTAMP`,
+            firstCommitAt: sql`COALESCE(excluded.first_commit_at, skills.first_commit_at)`,
+            contentHash: sql`excluded.content_hash`,
+            duplicate: sql`excluded.duplicate`,
+          },
+        })
+        .run();
+
+      result.indexed += chunk.length;
+    } catch (dbError) {
+      log.error(`Failed to upsert skill batch`, { error: String(dbError) });
+      result.failed += chunk.length;
+
+      for (const record of chunk) {
+        const skillResult = result.skills.find((s) => s.namespace === record.namespace);
+        if (skillResult) {
+          skillResult.status = "failed";
+          skillResult.reason = "Database error";
+        }
+      }
+    }
+  }
+
+  log.info(`Upserted ${result.indexed} skills`);
+
+  return result;
+}

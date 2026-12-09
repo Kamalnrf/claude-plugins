@@ -20,7 +20,7 @@
     "publish:npm": "bun run build && npm publish"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.12.0"
   },
   "keywords": [
     "claude",
@@ -37,12 +37,12 @@
     "url": "https://github.com/Kamalnrf/claude-plugins/issues"
   },
   "dependencies": {
-    "@clack/prompts": "^0.7.0",
-    "giget": "^2.0.0",
+    "@clack/prompts": "^1.9.0",
+    "giget": "^3.3.1",
     "picocolors": "^1.1.1"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "^1.4.5"
   },
   "peerDependencies": {
     "typescript": "^5"

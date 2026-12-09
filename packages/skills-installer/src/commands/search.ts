@@ -21,9 +21,10 @@ const SORT_OPTIONS: Array<{ value: SortField; label: string; hint: string }> = [
 	{ value: "stars", label: "Most Stars", hint: "loved on GitHub" },
 ];
 
-const validateSearchQuery = (value: string): string | undefined => {
-	if (!value.trim()) return "Please enter a search query";
-	if (value.trim().length < 2) return "Query must be at least 2 characters";
+const validateSearchQuery = (value: string | undefined): string | undefined => {
+	const query = value?.trim() ?? "";
+	if (!query) return "Please enter a search query";
+	if (query.length < 2) return "Query must be at least 2 characters";
 };
 
 // Get display label for current sort

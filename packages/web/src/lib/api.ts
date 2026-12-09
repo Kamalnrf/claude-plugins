@@ -1,5 +1,4 @@
-const DEFAULT_REGISTRY_BASE =
-	"https://kamalnrf--44867e10a75311f08f880224a6c84d84.web.val.run";
+const DEFAULT_REGISTRY_BASE = "https://api.claude-plugins.dev";
 
 export const REGISTRY_BASE = (
 	import.meta.env.REGISTRY_API_URL || DEFAULT_REGISTRY_BASE
