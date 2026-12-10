@@ -45,3 +45,12 @@ export function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+/**
+ * Parse a paging query parameter into an integer within [min, max]. SQLite treats a negative
+ * LIMIT as no limit, so a public route must never pass one through.
+ */
+export function queryInt(value: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Math.trunc(Number(value ?? fallback));
+  return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
+}

@@ -8,7 +8,7 @@ import { db } from "../db/client.ts";
 import { skills, skillStats } from "../db/schema.ts";
 import { getLogger } from "../lib/logger.ts";
 import { getActiveSkillsCount } from "../lib/cache.ts";
-import { sanitizeFtsQuery } from "../lib/utils.ts";
+import { queryInt, sanitizeFtsQuery } from "../lib/utils.ts";
 import { GitHubClient } from "../lib/github.ts";
 import { discoverSkillsInRepo } from "../lib/skills/discover.ts";
 import { indexSkillFiles } from "../lib/skills/index-skill-files.ts";
@@ -188,8 +188,8 @@ export async function installSkill(c: Context) {
 export function searchSkills(c: Context) {
   const query = c.req.query("q") || "";
   // Cap limit at 200 to prevent excessive row reads
-  const limit = Math.min(parseInt(c.req.query("limit") || "20"), 200);
-  const offset = parseInt(c.req.query("offset") || "0");
+  const limit = queryInt(c.req.query("limit") || undefined, 20, 1, 200);
+  const offset = queryInt(c.req.query("offset") || undefined, 0, 0, Number.MAX_SAFE_INTEGER);
   const orderByParam = c.req.query("orderBy");
   const orderParam = c.req.query("order") ?? "desc";
 

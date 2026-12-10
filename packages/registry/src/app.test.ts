@@ -105,3 +105,14 @@ test("a reindexed skill's new content replaces its stored hash when finding dupl
   ]);
   expect([...unchanged]).toEqual(["@new/r/x"]);
 });
+
+test("search clamps a negative or non-numeric limit instead of returning every row", async () => {
+  for (const path of ["/api/skills/search?limit=-1", "/api/search?limit=-1"]) {
+    const body = await (await app.request(path)).json();
+    const rows = body.skills ?? body.plugins;
+    expect(rows.length).toBe(1);
+  }
+  const res = await app.request("/api/skills/search?limit=abc&offset=-5");
+  expect(res.status).toBe(200);
+  expect((await res.json()).skills.length).toBeGreaterThan(0);
+});

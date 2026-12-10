@@ -8,7 +8,7 @@ import { db } from "../db/client.ts";
 import { plugins } from "../db/schema.ts";
 import { getPluginsCount } from "../lib/cache.ts";
 import { sqlite } from "../db/client.ts";
-import { sanitizeFtsQuery } from "../lib/utils.ts";
+import { queryInt, sanitizeFtsQuery } from "../lib/utils.ts";
 
 const ALLOWED_SORT_COLUMNS = new Set([
   "downloads",
@@ -39,8 +39,8 @@ export async function searchPlugins(c: Context) {
   const query = c.req.query("q") || "";
   const category = c.req.query("category");
   const hasSkills = c.req.query("hasSkills");
-  const limit = Math.min(parseInt(c.req.query("limit") || "20"), 100); // Max 100
-  const offset = parseInt(c.req.query("offset") || "0");
+  const limit = queryInt(c.req.query("limit") || undefined, 20, 1, 100);
+  const offset = queryInt(c.req.query("offset") || undefined, 0, 0, Number.MAX_SAFE_INTEGER);
   const orderByParam = c.req.query("orderBy");
   const orderParam = c.req.query("order") ?? "desc";
 

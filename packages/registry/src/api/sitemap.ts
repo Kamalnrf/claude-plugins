@@ -2,6 +2,7 @@
  * Sitemap endpoint for SEO
  * Returns minimal data needed for sitemap generation with pagination
  */
+import { queryInt } from "../lib/utils.ts";
 import type { Context } from "hono";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db/client.ts";
@@ -39,11 +40,8 @@ type SitemapResponse = {
  *   - offset: default 0
  */
 export async function getSkillsSitemap(c: Context) {
-  const limit = Math.min(
-    parseInt(c.req.query("limit") ?? String(DEFAULT_LIMIT)),
-    MAX_SITEMAP_LIMIT,
-  );
-  const offset = parseInt(c.req.query("offset") || "0");
+  const limit = queryInt(c.req.query("limit") || undefined, DEFAULT_LIMIT, 1, MAX_SITEMAP_LIMIT);
+  const offset = queryInt(c.req.query("offset") || undefined, 0, 0, Number.MAX_SAFE_INTEGER);
 
   const result = await getCached<SitemapResponse>(
     getSitemapSkillsCacheKey(limit, offset),
@@ -99,11 +97,8 @@ export async function getSkillsSitemap(c: Context) {
  *   - offset: default 0
  */
 export async function getPluginsSitemap(c: Context) {
-  const limit = Math.min(
-    parseInt(c.req.query("limit") || String(DEFAULT_LIMIT)),
-    MAX_SITEMAP_LIMIT,
-  );
-  const offset = parseInt(c.req.query("offset") || "0");
+  const limit = queryInt(c.req.query("limit") || undefined, DEFAULT_LIMIT, 1, MAX_SITEMAP_LIMIT);
+  const offset = queryInt(c.req.query("offset") || undefined, 0, 0, Number.MAX_SAFE_INTEGER);
 
   const result = await getCached<SitemapResponse>(
     getSitemapPluginsCacheKey(limit, offset),
