@@ -178,6 +178,11 @@ const statements = [
     source_url = substr(source_url, 1, length(source_url) - length('/SKILL.md')),
     metadata = json_set(metadata, '$.directoryPath', '')
   WHERE ${LEGACY_ROOT}`,
+  // Raw file URLs were stored without encoding, so a directory like "c#-helper" was cut off at the
+  // "#" and the health job deleted the skill. Raw URLs never contain a literal "#" or "?" otherwise.
+  `UPDATE skills SET metadata = json_set(metadata, '$.rawFileUrl',
+    replace(replace(json_extract(metadata, '$.rawFileUrl'), '#', '%23'), '?', '%3F'))
+  WHERE json_extract(metadata, '$.rawFileUrl') LIKE '%#%' OR json_extract(metadata, '$.rawFileUrl') LIKE '%?%'`,
 ];
 
 await sqlite.batch(statements, "write");
