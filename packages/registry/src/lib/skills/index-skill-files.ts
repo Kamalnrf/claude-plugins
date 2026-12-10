@@ -157,6 +157,7 @@ export async function indexSkillFiles(
       contentHash: string | null;
       deleted: boolean | null;
       duplicate: boolean | null;
+      stars: number;
     }
   >();
 
@@ -169,6 +170,7 @@ export async function indexSkillFiles(
         contentHash: skills.contentHash,
         deleted: skills.deleted,
         duplicate: skills.duplicate,
+        stars: skills.stars,
       })
       .from(skills)
       .where(inArray(skills.namespace, namespaceChunk));
@@ -180,6 +182,7 @@ export async function indexSkillFiles(
         contentHash: skill.contentHash,
         deleted: skill.deleted,
         duplicate: skill.duplicate,
+        stars: skill.stars,
       });
     }
   }
@@ -235,11 +238,13 @@ export async function indexSkillFiles(
   log.info(`Found ${duplicateNamespaces.size} duplicates`);
 
   // Unchanged content still needs a write when the skill was marked deleted (its file is back),
-  // when its duplicate status changed, or when it just got a first-commit date
+  // when its duplicate status changed, when it just got a first-commit date, or when its repo's
+  // stars changed, which nothing else refreshes
   const needsWrite = (skill: ProcessedSkill) => {
     const existing = existingSkillsMap.get(skill.namespace);
     return !existing ||
       existing.contentHash !== skill.contentHash ||
+      existing.stars !== skill.dbSkill.stars ||
       Boolean(existing.deleted) ||
       Boolean(existing.duplicate) !== duplicateNamespaces.has(skill.namespace) ||
       (!existing.firstCommitAt && Boolean(skill.firstCommitAt));
