@@ -47,7 +47,9 @@ export default Alchemy.Stack(
     const web = yield* Cloudflare.Website.Astro("Web", {
       rootDir: "packages/web",
       memo: {
-        include: ["src/**", "public/**", "package.json", "astro.config.mjs"],
+        include: ["src/**", "public/**", "package.json", "astro.config.mjs", "tsconfig.json"],
+        // A custom include drops the lockfile from the hash, so dependency updates wouldn't redeploy
+        lockfile: true,
       },
       // Pages don't use Astro sessions, so skip provisioning a KV namespace for them
       sessionKVBindingName: false,

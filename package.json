@@ -9,6 +9,7 @@
     "dev": "alchemy dev",
     "deploy": "alchemy deploy",
     "web:dev": "alchemy dev",
+    "web:build": "cd packages/web && bun run build",
     "cli:dev": "cd packages/cli && bun run dev",
     "cli:build": "cd packages/cli && bun run build",
     "registry:dev": "cd packages/registry && bun run dev"

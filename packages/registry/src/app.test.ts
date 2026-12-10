@@ -64,3 +64,44 @@ test("copies indexed together keep only the oldest as the original", async () =>
   ]);
   expect([...dupes].sort()).toEqual(["@new/b/x", "@new/c/x"]);
 });
+
+test("a root skill's URL resolves to it under the name discovery uses", async () => {
+  const { sqlite } = await import("./db/client.ts");
+  // Frontmatter name differs from the repo, as an indexed root skill's often does
+  await sqlite.execute(`INSERT INTO skills (id, name, namespace, source_url, description, author, metadata)
+    VALUES ('root', 'my-skill', '@acme/toolkit/toolkit', 'https://github.com/acme/toolkit/tree/main', 'd', 'acme', '{"directoryPath":""}')`);
+  for (const target of ["https://github.com/acme/toolkit/tree/main", "github.com/acme/toolkit/blob/main/SKILL.md"]) {
+    const res = await app.request("/api/v2/skills/resolve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target }),
+    });
+    const body = await res.json();
+    expect(body.skills).toEqual([expect.objectContaining({ namespace: "@acme/toolkit/toolkit", name: "toolkit", relDir: "" })]);
+  }
+});
+
+test("indexing a repo rejects a malformed body as a client error", async () => {
+  for (const body of ["null", "{not json", JSON.stringify({ repo: 123 })]) {
+    const res = await app.request("/api/skills/index", { method: "POST", headers: { "content-type": "application/json" }, body });
+    expect(res.status).toBe(400);
+  }
+});
+
+test("a reindexed skill's new content replaces its stored hash when finding duplicates", async () => {
+  const { sqlite } = await import("./db/client.ts");
+  await sqlite.execute(`INSERT INTO skills (id, name, namespace, source_url, description, author, content_hash, first_commit_at) VALUES
+    ('h1', 'x', '@old/r/x', 'u', 'd', 'old', 'shared', '2020-01-01'),
+    ('h2', 'x', '@new/r/x', 'u', 'd', 'new', 'shared', '2021-01-01')`);
+  const { findDuplicates } = await import("./lib/skills/find-duplicates.ts");
+  const dupes = await findDuplicates([
+    { namespace: "@old/r/x", contentHash: "rewritten", firstCommitAt: new Date("2020-01-01") },
+    { namespace: "@new/r/x", contentHash: "shared", firstCommitAt: new Date("2021-01-01") },
+  ]);
+  expect([...dupes]).toEqual([]);
+  // Unchanged, the older copy still hides the newer one
+  const unchanged = await findDuplicates([
+    { namespace: "@new/r/x", contentHash: "shared", firstCommitAt: new Date("2021-01-01") },
+  ]);
+  expect([...unchanged]).toEqual(["@new/r/x"]);
+});

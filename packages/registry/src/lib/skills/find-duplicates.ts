@@ -33,13 +33,16 @@ export async function findDuplicates(
     priorSkills.push(...results);
   }
 
-  // Copies first indexed in the same batch aren't stored yet, so compare them with each other too
-  priorSkills.push(
+  // Compare against this batch too, so copies first indexed together are caught. An incoming
+  // version replaces its stored row, whose old hash would otherwise still hide other copies.
+  const incoming = new Set(skillsToCheck.map((s) => s.namespace));
+  const candidates = [
+    ...priorSkills.filter((s) => !incoming.has(s.namespace)),
     ...skillsToCheck.map((s) => ({ ...s, firstCommitAt: s.firstCommitAt.toISOString() })),
-  );
+  ];
 
   for (const skill of skillsToCheck) {
-    const hasPrior = priorSkills.some((prior) => {
+    const hasPrior = candidates.some((prior) => {
       if (!prior.firstCommitAt) return false;
       return (
         prior.contentHash === skill.contentHash &&

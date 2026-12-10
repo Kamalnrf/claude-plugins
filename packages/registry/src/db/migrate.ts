@@ -8,6 +8,11 @@
  */
 import { sqlite } from "./client.ts";
 
+const LEGACY_ROOT = `json_extract(metadata, '$.directoryPath') = 'SKILL.md' AND deleted = 0
+    AND json_extract(metadata, '$.rawFileUrl') NOT LIKE '%/SKILL.md/SKILL.md'`;
+const FIXED_NAMESPACE = `'@' || json_extract(metadata, '$.repoOwner') || '/' || json_extract(metadata, '$.repoName')
+      || '/' || json_extract(metadata, '$.repoName')`;
+
 const statements = [
   `CREATE TABLE IF NOT EXISTS plugins (
     id TEXT PRIMARY KEY,
@@ -157,18 +162,21 @@ const statements = [
 
   // Skills whose SKILL.md sits at the repository root were stored as @owner/repo/SKILL.md with a
   // source URL ending in /SKILL.md, which the ZIP endpoint can't download. The indexer now names
-  // them @owner/repo/repo and points at the branch. Retire rows whose fixed name already exists...
+  // them @owner/repo/repo and points at the branch. A directory named SKILL.md produced the same
+  // directoryPath, so root files are told apart by their raw file URL.
+  // First revive a deleted row under the fixed name, so retiring the legacy row leaves one live...
+  `UPDATE skills SET deleted = 0
+  WHERE deleted = 1 AND namespace IN (SELECT ${FIXED_NAMESPACE} FROM skills WHERE ${LEGACY_ROOT})`,
+  // ...retire legacy rows whose fixed name already exists...
   `UPDATE skills SET deleted = 1
-  WHERE json_extract(metadata, '$.directoryPath') = 'SKILL.md' AND deleted = 0
-    AND EXISTS (SELECT 1 FROM skills fixed WHERE fixed.namespace = '@' || json_extract(skills.metadata, '$.repoOwner')
-      || '/' || json_extract(skills.metadata, '$.repoName') || '/' || json_extract(skills.metadata, '$.repoName'))`,
+  WHERE ${LEGACY_ROOT}
+    AND EXISTS (SELECT 1 FROM skills fixed WHERE fixed.namespace = ${FIXED_NAMESPACE.replaceAll("metadata", "skills.metadata")})`,
   // ...and rewrite the rest
   `UPDATE skills SET
-    namespace = '@' || json_extract(metadata, '$.repoOwner') || '/' || json_extract(metadata, '$.repoName')
-      || '/' || json_extract(metadata, '$.repoName'),
+    namespace = ${FIXED_NAMESPACE},
     source_url = substr(source_url, 1, length(source_url) - length('/SKILL.md')),
     metadata = json_set(metadata, '$.directoryPath', '')
-  WHERE json_extract(metadata, '$.directoryPath') = 'SKILL.md' AND deleted = 0`,
+  WHERE ${LEGACY_ROOT}`,
 ];
 
 await sqlite.batch(statements, "write");

@@ -14,8 +14,8 @@ const github = new GitHubClient();
  * Normalize repo input to "owner/repo" format
  * Accepts: "owner/repo", "https://github.com/owner/repo", "github.com/owner/repo"
  */
-function normalizeRepoInput(input: string): string | null {
-  if (!input) return null;
+function normalizeRepoInput(input: unknown): string | null {
+  if (!input || typeof input !== "string") return null;
 
   // Already in owner/repo format
   if (/^[\w.-]+\/[\w.-]+$/.test(input)) {
@@ -40,8 +40,13 @@ export async function indexRepoSkills(c: Context) {
   const log = getLogger(c);
 
   try {
-    const body = await c.req.json();
-    const { repo, dryRun = false } = body;
+    // Malformed JSON or a non-object body is a client error, not a 500
+    const body: Record<string, unknown> | null = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return c.json({ ok: false, error: "Expected a JSON object body" }, 400);
+    }
+    const { repo } = body;
+    const dryRun = Boolean(body.dryRun);
     // Public route: each file starts its own GitHub fetches, so keep the count positive and bounded
     const maxFiles = Math.min(Math.max(Math.trunc(Number(body.maxFiles ?? 200)) || 200, 1), MAX_FILES_LIMIT);
 

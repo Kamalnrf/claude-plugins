@@ -288,7 +288,26 @@ export async function indexSkillFiles(
     return result;
   }
 
-  for (const chunk of chunkArray(skillRecords, 100)) {
+  const markFailed = (records: typeof skillRecords, reason: string) => {
+    result.failed += records.length;
+    for (const record of records) {
+      const skillResult = result.skills.find((s) => s.namespace === record.namespace);
+      if (skillResult) {
+        skillResult.status = "failed";
+        skillResult.reason = reason;
+      }
+    }
+  };
+
+  // Write originals first, and hold back a copy whose original failed to store this run:
+  // stored as a duplicate, it would stay hidden behind an original that doesn't exist
+  const ordered = [...skillRecords].sort((a, b) => Number(a.duplicate) - Number(b.duplicate));
+  const unstoredHashes = new Set<string>();
+  for (const batch of chunkArray(ordered, 100)) {
+    const held = batch.filter((r) => r.duplicate && unstoredHashes.has(r.contentHash!));
+    markFailed(held, "Original not stored");
+    const chunk = batch.filter((r) => !held.includes(r));
+    if (chunk.length === 0) continue;
     try {
       await db
         .insert(skills)
@@ -315,15 +334,8 @@ export async function indexSkillFiles(
       result.indexed += chunk.length;
     } catch (dbError) {
       log.error(`Failed to upsert skill batch`, { error: String(dbError) });
-      result.failed += chunk.length;
-
-      for (const record of chunk) {
-        const skillResult = result.skills.find((s) => s.namespace === record.namespace);
-        if (skillResult) {
-          skillResult.status = "failed";
-          skillResult.reason = "Database error";
-        }
-      }
+      markFailed(chunk, "Database error");
+      for (const record of chunk) if (!record.duplicate) unstoredHashes.add(record.contentHash!);
     }
   }
 

@@ -118,6 +118,7 @@ async function indexSkills({ minSize, maxSize }: IndexSkillsArgs, log: Logger) {
       indexed: 0,
       invalid: 0,
       failed: pageSearchFailures,
+      incomplete: pageSearchFailures > 0,
     };
   }
 
@@ -130,6 +131,9 @@ async function indexSkills({ minSize, maxSize }: IndexSkillsArgs, log: Logger) {
     indexed: result.indexed,
     invalid: result.invalid,
     failed: result.failed + pageSearchFailures,
+    // A failed search page skipped files the next sweep won't see sooner, so retry the bucket.
+    // Single-file failures don't hold the cursor, or one broken file would stall every sweep.
+    incomplete: pageSearchFailures > 0,
   };
 }
 
@@ -171,7 +175,7 @@ export default () => runJob("skills-indexer", async (log) => {
           return await indexSkills({ minSize: min, maxSize: max }, log);
         } catch (e) {
           console.error("indexSkills failed:", e);
-          return { indexed: 0, invalid: 0, failed: 1, error: true };
+          return { indexed: 0, invalid: 0, failed: 1, incomplete: true };
         }
       }),
     );
@@ -189,7 +193,7 @@ export default () => runJob("skills-indexer", async (log) => {
 
     // Advance only past the buckets that finished, so a failed bucket is retried next run.
     // The cursor is saved after the work, so an interrupted run repeats its batch.
-    const firstFailed = results.findIndex((r) => "error" in r);
+    const firstFailed = results.findIndex((r) => r.incomplete);
     const nextBucket = firstFailed === -1
       ? sortedBuckets[endIdx]
       : currentBatch[firstFailed];

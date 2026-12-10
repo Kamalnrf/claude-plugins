@@ -13,7 +13,7 @@ import { db } from "../../db/client.ts";
 import { skills } from "../../db/schema.ts";
 import { GitHubClient } from "../../lib/github.ts";
 import { discoverSkillsInRepo } from "../../lib/skills/discover.ts";
-import { isSafeDirName, skillDirOf, skillSlugOf, skillSourceUrl } from "../../lib/skills/skill-parser.ts";
+import { skillDirOf, skillSlugOf, skillSourceUrl } from "../../lib/skills/skill-parser.ts";
 import { getLogger } from "../../lib/logger.ts";
 
 const github = new GitHubClient();
@@ -76,6 +76,13 @@ function parseTarget(input: string): {
 
   // Strip leading @
   cleaned = cleaned.replace(/^@/, "");
+
+  // A root skill's URL is the branch itself, or its SKILL.md
+  const rootMatch = cleaned.match(/^([\w.-]+)\/([\w.-]+)\/(?:tree|blob)\/[^/]+(?:\/SKILL\.md)?\/?$/);
+  if (rootMatch) {
+    const [, owner, repo] = rootMatch;
+    return { kind: "skill", owner: owner!, repo: repo!, skill: repo!, normalized: `${owner}/${repo}/${repo}` };
+  }
 
   // Remove any tree/blob path segments (e.g., /tree/main/skills/foo)
   const treeMatch = cleaned.match(
@@ -186,9 +193,9 @@ function mapDbSkillToResolved(
 
   return {
     namespace: skill.namespace,
-    // Installers use name as a directory. Rows indexed before names were validated fall back
-    // to the namespace's last segment, which comes from a git directory name.
-    name: isSafeDirName(skill.name) ? skill.name : skill.namespace.split("/").pop()!,
+    // Installers use name as their directory, so it must match what discovery returns for the same
+    // skill before it's indexed, or a later install lands in a second directory
+    name: skill.namespace.split("/").pop()!,
     relDir: metadata.directoryPath ?? "",
     sourceUrl: skill.sourceUrl,
   };

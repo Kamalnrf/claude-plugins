@@ -160,9 +160,10 @@ export default async function () {
       pageSearchFailures,
     });
 
-    // Chunks are independent, but if none could be written the run shouldn't report success
-    if (allPlugins.length > 0 && indexed === 0) {
-      throw new Error(`All ${failed} plugin writes failed`);
+    // Fetches and writes fail independently, but if nothing was indexed the run shouldn't report success.
+    // A search that found nothing has no failures and still succeeds.
+    if (indexed === 0 && failed > 0) {
+      throw new Error(`Nothing indexed: ${failed} marketplace fetches or plugin writes failed`);
     }
   } catch (e) {
     console.error("Indexer CRON job failed:", e);

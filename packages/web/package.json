@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "cd ../.. && alchemy dev",
     "deploy": "cd ../.. && alchemy deploy",
+    "build": "bun scripts/build.ts",
     "astro": "astro"
   },
   "dependencies": {

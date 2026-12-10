@@ -225,12 +225,11 @@ export class GitHubClient {
     url: string,
     maxRetries: number = 3,
   ): Promise<Response> {
-    // Throttling requests to Github before any attempts
-    await this.waitForToken();
-
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      // Every attempt is a request, so each one takes a throttle permit
+      await this.waitForToken();
       try {
         const t = await getToken();
         if (!t?.token) {
@@ -268,7 +267,9 @@ export class GitHubClient {
           const resetIn = Number(response.headers.get("x-ratelimit-reset")) - Math.floor(Date.now() / 1000);
           const isCore = (response.headers.get("x-ratelimit-resource") ?? "core") === "core";
           const wait = retryAfter > 0 ? retryAfter : !isCore && resetIn > 0 ? resetIn : 0;
-          if (wait > 0) await this.sleep(Math.min(wait, 60) * 1000);
+          // GitHub penalizes retrying early, so hand a long cooldown back to the caller instead
+          if (wait > 60) return response;
+          if (wait > 0) await this.sleep(wait * 1000);
           continue;
         }
 

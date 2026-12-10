@@ -9,10 +9,9 @@ import {
   syncTokenHealth,
 } from "../lib/token-pool/pool.ts";
 
-/** Everything after the first /tree/, so a directory that itself contains "tree" stays whole */
+/** Everything after owner/repo/tree/, so a repo or directory named "tree" stays whole */
 function afterTree(sourceUrl: string): string {
-  const index = sourceUrl.indexOf("/tree/");
-  return index === -1 ? "" : sourceUrl.slice(index + "/tree/".length);
+  return sourceUrl.match(/github\.com\/[^/]+\/[^/]+\/tree\/(.*)$/)?.[1] ?? "";
 }
 
 export class GitHubClient {

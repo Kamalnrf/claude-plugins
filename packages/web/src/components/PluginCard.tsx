@@ -15,7 +15,7 @@ import { DownloadIcon } from "./ui/download";
 import { MetricBadge } from "./MetricBadge";
 import { InstallPlugin } from "./InstallPlugin";
 import { SkillsSection } from "./SkillsSection";
-import { type Plugin } from "@/lib/api";
+import type { Plugin } from "@/lib/api";
 
 export interface PluginCardProps {
   plugin: Plugin;

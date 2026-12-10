@@ -13,7 +13,8 @@ on:
     types: [opened, reopened, synchronize, closed]
 
 concurrency:
-  group: deploy-${{ github.ref }}
+  # By stage, so a merged PR's cleanup never queues behind or displaces a prod deploy
+  group: deploy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'prod' }}
   cancel-in-progress: false
 
 env:
