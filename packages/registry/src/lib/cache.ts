@@ -32,8 +32,25 @@ export async function getCached<T>(
   }
 
   const value = await compute();
-  await kv.setJSON(key, { value, updatedAt: now } as CachedValue<T>);
+  try {
+    await kv.setJSON(key, { value, updatedAt: now } as CachedValue<T>);
+  } catch {
+    // A failed cache write shouldn't fail a request that already has its answer
+  }
   return value;
+}
+
+/**
+ * Delete response-cache rows older than the longest TTL. Every distinct sitemap page caches
+ * its own row, so without this the table grows forever. Job checkpoints don't use the
+ * "cache:" prefix and are never touched.
+ */
+export async function evictExpiredCache(): Promise<number> {
+  const result = await sqlite.execute({
+    sql: `DELETE FROM kv WHERE key LIKE 'cache:%' AND updated_at < datetime('now', ?)`,
+    args: [`-${Math.ceil((2 * SITEMAP_CACHE_TTL_MS) / 1000)} seconds`],
+  });
+  return result.rowsAffected;
 }
 
 /**

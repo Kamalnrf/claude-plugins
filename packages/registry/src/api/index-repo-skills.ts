@@ -33,13 +33,17 @@ function normalizeRepoInput(input: string): string | null {
   return null;
 }
 
+const MAX_FILES_LIMIT = 200;
+
 export async function indexRepoSkills(c: Context) {
   const startTime = Date.now();
   const log = getLogger(c);
 
   try {
     const body = await c.req.json();
-    const { repo, dryRun = false, maxFiles = 200 } = body;
+    const { repo, dryRun = false } = body;
+    // Public route: each file starts its own GitHub fetches, so keep the count positive and bounded
+    const maxFiles = Math.min(Math.max(Math.trunc(Number(body.maxFiles ?? 200)) || 200, 1), MAX_FILES_LIMIT);
 
     // Validate input
     const repoFullName = normalizeRepoInput(repo);

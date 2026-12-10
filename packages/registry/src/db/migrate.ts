@@ -1,7 +1,7 @@
 /**
  * Creates the registry schema in an empty database and adds the tables that
  * replaced Val Town storage (kv, github_tokens) to an existing one.
- * Safe to run repeatedly: every statement is IF NOT EXISTS.
+ * Safe to run repeatedly: every statement is IF NOT EXISTS or only matches rows it hasn't fixed yet.
  *
  * The schema matches the final state of the Val Town migrations
  * (contentless FTS5 tables keyed by rowid).
@@ -154,6 +154,21 @@ const statements = [
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tokens_healthy_lru ON github_tokens(is_healthy, last_used_at)`,
+
+  // Skills whose SKILL.md sits at the repository root were stored as @owner/repo/SKILL.md with a
+  // source URL ending in /SKILL.md, which the ZIP endpoint can't download. The indexer now names
+  // them @owner/repo/repo and points at the branch. Retire rows whose fixed name already exists...
+  `UPDATE skills SET deleted = 1
+  WHERE json_extract(metadata, '$.directoryPath') = 'SKILL.md' AND deleted = 0
+    AND EXISTS (SELECT 1 FROM skills fixed WHERE fixed.namespace = '@' || json_extract(skills.metadata, '$.repoOwner')
+      || '/' || json_extract(skills.metadata, '$.repoName') || '/' || json_extract(skills.metadata, '$.repoName'))`,
+  // ...and rewrite the rest
+  `UPDATE skills SET
+    namespace = '@' || json_extract(metadata, '$.repoOwner') || '/' || json_extract(metadata, '$.repoName')
+      || '/' || json_extract(metadata, '$.repoName'),
+    source_url = substr(source_url, 1, length(source_url) - length('/SKILL.md')),
+    metadata = json_set(metadata, '$.directoryPath', '')
+  WHERE json_extract(metadata, '$.directoryPath') = 'SKILL.md' AND deleted = 0`,
 ];
 
 await sqlite.batch(statements, "write");

@@ -54,10 +54,12 @@ zip.get("/zip", async (c) => {
       if (final) writer.close();
     });
 
-    // Stream files into the archive in the background
+    // Stream files into the archive in the background, one blob at a time. Waiting on
+    // writer.ready stops fetching while a slow client catches up, and fails once it disconnects.
     (async () => {
       try {
         for (const file of files) {
+          await writer.ready;
           const content = await githubClient.fetchBlobContent(file.url);
           const entry = new fflate.ZipPassThrough(file.path);
           archive.add(entry);

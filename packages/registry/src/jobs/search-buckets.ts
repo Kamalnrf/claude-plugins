@@ -8,7 +8,6 @@ const BASE_QUERY =
 const BUCKET_NAME = "skills-search-buckets";
 
 const MAX_PER_BUCKET = 950;
-const MIN_SPAN = 200;
 
 // Helper to read previously stored buckets (returns [] if none)
 async function getStoredBuckets(): Promise<
@@ -41,7 +40,6 @@ export default async function () {
         min: MIN_SIZE,
         max: MAX_SIZE,
         maxPerBucket: MAX_PER_BUCKET,
-        minSpan: MIN_SPAN,
       });
     } else {
       console.log(
@@ -61,7 +59,6 @@ export default async function () {
         min: b.min,
         max: b.max,
         maxPerBucket: MAX_PER_BUCKET,
-        minSpan: MIN_SPAN,
       });
       refined.push(...subs);
     }

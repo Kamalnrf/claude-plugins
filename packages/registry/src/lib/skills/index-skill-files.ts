@@ -1,4 +1,4 @@
-import { parseSkillMd, transformToDbSkill } from "./skill-parser.ts";
+import { parseSkillMd, skillDirOf, skillSlugOf, transformToDbSkill } from "./skill-parser.ts";
 import type {
   IndexSkillFilesResult,
   ProcessedSkill,
@@ -67,7 +67,7 @@ export async function indexSkillFiles(
         return { status: "skipped", reason: "fork", ref };
       }
 
-      const directoryPath = ref.path.replace(/\/SKILL\.md$/, "");
+      const directoryPath = skillDirOf(ref.path);
       const rawFileUrl = `https://raw.githubusercontent.com/${ref.repoFullName}/${repoMetadata.default_branch}/${ref.path}`;
       const [repoOwner, repoName] = ref.repoFullName.split("/");
 
@@ -114,7 +114,7 @@ export async function indexSkillFiles(
       log.warn(`Invalid SKILL.md from ${value.ref.repoFullName} ${value.ref.path}`);
       result.invalid++;
       result.skills.push({
-        namespace: `@${value.ref.repoFullName}/${value.ref.path.replace(/\/SKILL\.md$/, "").split("/").pop()}`,
+        namespace: `@${value.ref.repoFullName}/${skillSlugOf(skillDirOf(value.ref.path), value.ref.repoFullName.split("/")[1]!)}`,
         repoFullName: value.ref.repoFullName,
         path: value.ref.path,
         status: "invalid",
@@ -127,7 +127,7 @@ export async function indexSkillFiles(
       log.info(`Skipped skill (${value.reason}): ${value.ref.repoFullName} ${value.ref.path}`);
       result.skipped++;
       result.skills.push({
-        namespace: `@${value.ref.repoFullName}/${value.ref.path.replace(/\/SKILL\.md$/, "").split("/").pop()}`,
+        namespace: `@${value.ref.repoFullName}/${skillSlugOf(skillDirOf(value.ref.path), value.ref.repoFullName.split("/")[1]!)}`,
         repoFullName: value.ref.repoFullName,
         path: value.ref.path,
         status: "skipped",
@@ -151,7 +151,13 @@ export async function indexSkillFiles(
   const namespaces = allProcessedSkills.map((s) => s.namespace);
   const existingSkillsMap = new Map<
     string,
-    { id: string; firstCommitAt: string | null; contentHash: string | null }
+    {
+      id: string;
+      firstCommitAt: string | null;
+      contentHash: string | null;
+      deleted: boolean | null;
+      duplicate: boolean | null;
+    }
   >();
 
   for (const namespaceChunk of chunkArray(namespaces, 500)) {
@@ -161,6 +167,8 @@ export async function indexSkillFiles(
         namespace: skills.namespace,
         firstCommitAt: skills.firstCommitAt,
         contentHash: skills.contentHash,
+        deleted: skills.deleted,
+        duplicate: skills.duplicate,
       })
       .from(skills)
       .where(inArray(skills.namespace, namespaceChunk));
@@ -170,6 +178,8 @@ export async function indexSkillFiles(
         id: skill.id,
         firstCommitAt: skill.firstCommitAt,
         contentHash: skill.contentHash,
+        deleted: skill.deleted,
+        duplicate: skill.duplicate,
       });
     }
   }
@@ -224,11 +234,19 @@ export async function indexSkillFiles(
   result.duplicatesMarked = duplicateNamespaces.size;
   log.info(`Found ${duplicateNamespaces.size} duplicates`);
 
+  // Unchanged content still needs a write when the skill was marked deleted (its file is back),
+  // when its duplicate status changed, or when it just got a first-commit date
+  const needsWrite = (skill: ProcessedSkill) => {
+    const existing = existingSkillsMap.get(skill.namespace);
+    return !existing ||
+      existing.contentHash !== skill.contentHash ||
+      Boolean(existing.deleted) ||
+      Boolean(existing.duplicate) !== duplicateNamespaces.has(skill.namespace) ||
+      (!existing.firstCommitAt && Boolean(skill.firstCommitAt));
+  };
+
   const skillRecords = allProcessedSkills
-    .filter((skill) => {
-      const existing = existingSkillsMap.get(skill.namespace);
-      return !existing || existing.contentHash !== skill.contentHash;
-    })
+    .filter(needsWrite)
     .map((skill) => {
       const existing = existingSkillsMap.get(skill.namespace);
       const isDuplicate = duplicateNamespaces.has(skill.namespace);
@@ -247,10 +265,9 @@ export async function indexSkillFiles(
   log.info(`Skipped ${unchangedCount} unchanged skills`);
 
   for (const skill of allProcessedSkills) {
-    const existing = existingSkillsMap.get(skill.namespace);
-    const isUnchanged = existing && existing.contentHash === skill.contentHash;
-    const relDir = skill.path.replace(/\/SKILL\.md$/, "");
-    const skillName = relDir === "" ? skill.repoName : relDir.split("/").pop() || skill.repoName;
+    const isUnchanged = !needsWrite(skill);
+    const relDir = skillDirOf(skill.path);
+    const skillName = skillSlugOf(relDir, skill.repoName);
 
     result.skills.push({
       namespace: skill.namespace,
@@ -290,6 +307,7 @@ export async function indexSkillFiles(
             firstCommitAt: sql`COALESCE(excluded.first_commit_at, skills.first_commit_at)`,
             contentHash: sql`excluded.content_hash`,
             duplicate: sql`excluded.duplicate`,
+            deleted: sql`excluded.deleted`,
           },
         })
         .run();

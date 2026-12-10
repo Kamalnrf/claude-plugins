@@ -1,6 +1,6 @@
 import { db } from "../../db/client.ts";
 import { skills } from "../../db/schema.ts";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { chunkArray } from "../utils.ts";
 
 export async function findDuplicates(
@@ -27,7 +27,8 @@ export async function findDuplicates(
         firstCommitAt: skills.firstCommitAt,
       })
       .from(skills)
-      .where(inArray(skills.contentHash, hashChunk));
+      // A deleted original no longer hides its copies
+      .where(and(inArray(skills.contentHash, hashChunk), eq(skills.deleted, false)));
 
     priorSkills.push(...results);
   }

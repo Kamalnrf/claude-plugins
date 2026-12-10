@@ -9,10 +9,14 @@ import { indexSkillFiles } from "../lib/skills/index-skill-files.ts";
 import type { SkillFileRef } from "../lib/skills/types.ts";
 
 type SkillsIndexerRunState = {
-  lastIndexProcessed: number; // exclusive end of last batch (next run starts here)
+  /**
+   * The sweep resumes at the first bucket whose min size is at least this. A size
+   * boundary, unlike a list position, stays valid when search-buckets re-splits ranges.
+   */
+  nextMinSize: number;
   batchSize: number;
   totalBuckets: number;
-  sortedBy: "count_desc_min_asc";
+  sortedBy: "min_asc";
   startedAt: string;
   completedAt?: string;
 };
@@ -141,36 +145,18 @@ export default () => runJob("skills-indexer", async (log) => {
       throw new Error("No skills search buckets stored. Run the search-buckets job first.");
     }
     log.info("skillSearchBuckets =>", { skillsSearchBuckets });
-    const sortedBuckets = skillsSearchBuckets.sort((a, b) => {
-      if (b.count !== a.count) return b.count - a.count;
-      return a.min - b.min;
-    });
+    const sortedBuckets = [...skillsSearchBuckets].sort((a, b) => a.min - b.min);
 
     const BATCH_SIZE = 4000;
     const prevState = await getLastRunState();
-    const startIdx = Math.min(
-      Math.max(prevState?.lastIndexProcessed ?? 0, 0),
-      sortedBuckets.length,
-    );
+    const firstPending = sortedBuckets.findIndex((b) => b.min >= (prevState?.nextMinSize ?? 0));
+    const startIdx = firstPending === -1 ? 0 : firstPending;
     const endIdx = computeEndIndexByItemCount(
       sortedBuckets,
       startIdx,
       BATCH_SIZE,
     );
-
-    const runState: SkillsIndexerRunState = {
-      lastIndexProcessed: endIdx,
-      batchSize: BATCH_SIZE,
-      totalBuckets: sortedBuckets.length,
-      sortedBy: "count_desc_min_asc",
-      startedAt: (new Date(startTime)).toISOString(),
-    };
-    console.log("Run State =>", runState);
-    await setLastRunState(runState);
     const currentBatch = sortedBuckets.slice(startIdx, endIdx);
-    console.log(
-      `Processing buckets ${startIdx}..${endIdx} of ${sortedBuckets.length} (batch size ${currentBatch.length})`,
-    );
     log.info(
       `Processing buckets ${startIdx}..${endIdx} of ${sortedBuckets.length} (batch size ${currentBatch.length})`,
     );
@@ -185,7 +171,7 @@ export default () => runJob("skills-indexer", async (log) => {
           return await indexSkills({ minSize: min, maxSize: max }, log);
         } catch (e) {
           console.error("indexSkills failed:", e);
-          return { indexed: 0, invalid: 0, failed: 1 };
+          return { indexed: 0, invalid: 0, failed: 1, error: true };
         }
       }),
     );
@@ -197,26 +183,25 @@ export default () => runJob("skills-indexer", async (log) => {
     }
 
     const duration = ((Date.now() - startTime) / 1000).toFixed(2);
-    console.log(
+    log.info(
       `Skills indexer completed in ${duration}s: ✓ Indexed ${indexed} skills, ${invalid} invalid, ${failed} failed.`,
     );
 
-    // Update Final Run State
-    const completedState: SkillsIndexerRunState = {
-      ...runState,
+    // Advance only past the buckets that finished, so a failed bucket is retried next run.
+    // The cursor is saved after the work, so an interrupted run repeats its batch.
+    const firstFailed = results.findIndex((r) => "error" in r);
+    const nextBucket = firstFailed === -1
+      ? sortedBuckets[endIdx]
+      : currentBatch[firstFailed];
+    await setLastRunState({
+      nextMinSize: nextBucket?.min ?? 0,
+      batchSize: BATCH_SIZE,
+      totalBuckets: sortedBuckets.length,
+      sortedBy: "min_asc",
+      startedAt: new Date(startTime).toISOString(),
       completedAt: new Date().toISOString(),
-    };
-
-    if (endIdx >= sortedBuckets.length) {
-      const resetState: SkillsIndexerRunState = {
-        ...completedState,
-        lastIndexProcessed: 0,
-      };
-      await setLastRunState(resetState);
-      log.info("All buckets processed. Checkpoint reset to 0.");
-    } else {
-      await setLastRunState(completedState);
-    }
+    });
+    if (!nextBucket) log.info("All buckets processed. Next run starts a new sweep.");
   } catch (e) {
     log.error("Skills indexer CRON job failed:", { error: String(e) });
     throw e;

@@ -159,6 +159,11 @@ export default async function () {
       invalid,
       pageSearchFailures,
     });
+
+    // Chunks are independent, but if none could be written the run shouldn't report success
+    if (allPlugins.length > 0 && indexed === 0) {
+      throw new Error(`All ${failed} plugin writes failed`);
+    }
   } catch (e) {
     console.error("Indexer CRON job failed:", e);
     // so the scheduled run fails visibly

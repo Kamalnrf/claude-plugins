@@ -9,6 +9,12 @@ import {
   syncTokenHealth,
 } from "../lib/token-pool/pool.ts";
 
+/** Everything after the first /tree/, so a directory that itself contains "tree" stays whole */
+function afterTree(sourceUrl: string): string {
+  const index = sourceUrl.indexOf("/tree/");
+  return index === -1 ? "" : sourceUrl.slice(index + "/tree/".length);
+}
+
 export class GitHubClient {
   private apiVersion: string = "2022-11-28";
 
@@ -30,7 +36,8 @@ export class GitHubClient {
     for (const pattern of patterns) {
       const match = url.match(pattern);
       if (match) {
-        const [, owner, repo, branch = "main", path = ""] = match;
+        // No ref in the URL means the default branch; the zipball endpoint resolves "" to it
+        const [, owner, repo, branch = "", path = ""] = match;
         return {
           owner,
           repo: repo.replace(/\.git$/, ""),
@@ -171,7 +178,7 @@ export class GitHubClient {
         );
       }
 
-      const urlAfterTree = sourceUrl.split("/tree/")[1];
+      const urlAfterTree = afterTree(sourceUrl);
       const match = data.find((ref) => {
         const branchName = ref.ref.replace("refs/heads/", "");
         return urlAfterTree.startsWith(branchName + "/") ||
@@ -195,7 +202,7 @@ export class GitHubClient {
     }
 
     // For non-array response, extract subPath from URL
-    const urlAfterTree = sourceUrl.split("/tree/")[1] || "";
+    const urlAfterTree = afterTree(sourceUrl);
     const subPath = urlAfterTree.substring(branch.length).replace(/^\//, "");
 
     return { sha: data.object.sha, branch, subPath };
@@ -284,7 +291,7 @@ export class GitHubClient {
    * Get the zipball URL for a repository
    */
   getZipballUrl(owner: string, repo: string, branch: string): string {
-    return `https://api.github.com/repos/${owner}/${repo}/zipball/${branch}`;
+    return `https://api.github.com/repos/${owner}/${repo}/zipball${branch ? `/${branch}` : ""}`;
   }
 
   /**

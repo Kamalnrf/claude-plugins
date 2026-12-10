@@ -83,7 +83,8 @@ export function loggerMiddleware(name: string): MiddlewareHandler<LoggerEnv> {
       },
     });
     c.set("log", log);
-    log.info("request started", { url: c.req.url });
+    // The path is already in the fields; the query can hold OAuth codes and state
+    log.info("request started");
     try {
       await next();
     } finally {

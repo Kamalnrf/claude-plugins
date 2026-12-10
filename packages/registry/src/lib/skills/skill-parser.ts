@@ -1,3 +1,4 @@
+import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
 /**
@@ -6,7 +7,8 @@ import { z } from "zod";
  */
 const SkillFrontmatterSchema = z
   .object({
-    name: z.string().min(1).max(64), // Required, max 64 chars
+    // Required, max 64 chars. Installers use it as a directory name, so no path separators or dot segments
+    name: z.string().trim().min(1).max(64).refine(isSafeDirName, "name must be usable as a directory name"),
     description: z.string().min(1),
     version: z.string().optional(),
     dependencies: z.string().optional(),
@@ -14,6 +16,39 @@ const SkillFrontmatterSchema = z
   .passthrough(); // Allow other fields
 
 export type SkillFrontmatter = z.infer<typeof SkillFrontmatterSchema>;
+
+/** True when the value is one plain path segment, safe to join onto an install directory */
+export function isSafeDirName(value: string): boolean {
+  return value !== "." && value !== ".." && !/[\/\\\0]/.test(value);
+}
+
+/** Directory of a SKILL.md path; "" for a SKILL.md at the repository root */
+export function skillDirOf(path: string): string {
+  return path.replace(/(^|\/)SKILL\.md$/, "");
+}
+
+/** Short skill name in a namespace: the skill's directory, or the repository for a root skill */
+export function skillSlugOf(directoryPath: string, repoName: string): string {
+  return directoryPath.split("/").filter(Boolean).pop() || repoName;
+}
+
+/** GitHub tree URL of a skill directory; a root skill points at the branch itself */
+export function skillSourceUrl(repoUrl: string, branch: string, directoryPath: string): string {
+  return directoryPath ? `${repoUrl}/tree/${branch}/${directoryPath}` : `${repoUrl}/tree/${branch}`;
+}
+
+/** Fallback for frontmatter that isn't valid YAML, such as an unquoted description containing ": " */
+function parseKeyValueLines(yamlContent: string): Record<string, unknown> {
+  const frontmatter: Record<string, unknown> = {};
+  for (const line of yamlContent.split("\n")) {
+    const match = line.match(/^(\w+):\s*(.+)$/);
+    if (match) {
+      const [, key, value] = match;
+      frontmatter[key] = value.replace(/^["']|["']$/g, "").trim();
+    }
+  }
+  return frontmatter;
+}
 
 /**
  * Parse and validate SKILL.md content
@@ -25,7 +60,7 @@ export function parseSkillMd(
 ): SkillFrontmatter | null {
   try {
     // Extract YAML frontmatter
-    const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---/);
+    const frontmatterMatch = content.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
 
     if (!frontmatterMatch) {
       console.warn(
@@ -36,17 +71,17 @@ export function parseSkillMd(
 
     const yamlContent = frontmatterMatch[1];
 
-    // Simple YAML parser (handles basic key: value pairs)
-    const frontmatter: Record<string, any> = {};
-    const lines = yamlContent.split("\n");
-
-    for (const line of lines) {
-      const match = line.match(/^(\w+):\s*(.+)$/);
-      if (match) {
-        const [, key, value] = match;
-        // Remove quotes if present
-        frontmatter[key] = value.replace(/^["']|["']$/g, "").trim();
-      }
+    // A real YAML parser resolves block scalars like `description: >-`.
+    // Many SKILL.md files aren't strict YAML, so fall back to plain `key: value` lines.
+    let frontmatter: Record<string, unknown>;
+    try {
+      // The failsafe schema keeps every scalar a string, so `version: 1.0` stays "1.0"
+      const parsed = parseYaml(yamlContent, { schema: "failsafe" });
+      frontmatter = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : parseKeyValueLines(yamlContent);
+    } catch {
+      frontmatter = parseKeyValueLines(yamlContent);
     }
 
     // Validate with Zod
@@ -103,15 +138,11 @@ export function transformToDbSkill(
   firstCommitAt: string | null;
   contentHash: string | null;
 } {
-  // Extract skill directory name from path
-  const skillDirName = directoryPath.split("/").filter(Boolean).pop() ||
-    "unknown";
-
   // Build namespace: @owner/repo/skillName
-  const namespace = `@${repoOwner}/${repoName}/${skillDirName}`;
+  const namespace = `@${repoOwner}/${repoName}/${skillSlugOf(directoryPath, repoName)}`;
 
   // Build source URL (GitHub tree URL to skill directory)
-  const sourceUrl = `${repoUrl}/tree/${defaultBranch}/${directoryPath}`;
+  const sourceUrl = skillSourceUrl(repoUrl, defaultBranch, directoryPath);
 
   // Metadata blob
   const metadata = {

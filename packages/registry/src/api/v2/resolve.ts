@@ -8,11 +8,12 @@
  * - owner/repo/skill → resolve specific skill
  */
 import type { Context } from "hono";
-import { and, eq, like } from "drizzle-orm";
+import { and, count, eq, like } from "drizzle-orm";
 import { db } from "../../db/client.ts";
 import { skills } from "../../db/schema.ts";
 import { GitHubClient } from "../../lib/github.ts";
 import { discoverSkillsInRepo } from "../../lib/skills/discover.ts";
+import { isSafeDirName, skillDirOf, skillSlugOf, skillSourceUrl } from "../../lib/skills/skill-parser.ts";
 import { getLogger } from "../../lib/logger.ts";
 
 const github = new GitHubClient();
@@ -138,23 +139,20 @@ async function querySkillsByOwner(
   limit: number,
   offset: number,
 ): Promise<{ skills: ResolvedSkill[]; total: number }> {
-  const results = await db
-      .select()
-      .from(skills)
-      .where(
-        and(
-          eq(skills.author, owner),
-          eq(skills.deleted, false),
-          eq(skills.duplicate, false),
-        ),
-      )
-      .limit(limit)
-      .offset(offset)
-      .all()
+  const filter = and(
+    eq(skills.author, owner),
+    eq(skills.deleted, false),
+    eq(skills.duplicate, false),
+  );
+  const [results, [counted]] = await Promise.all([
+    db.select().from(skills).where(filter).limit(limit).offset(offset).all(),
+    // The page length isn't the total; installers page until hasMore is false
+    db.select({ total: count() }).from(skills).where(filter).all(),
+  ]);
 
   return {
     skills: results.map(mapDbSkillToResolved),
-    total: results.length,
+    total: counted?.total ?? results.length,
   };
 }
 
@@ -188,7 +186,9 @@ function mapDbSkillToResolved(
 
   return {
     namespace: skill.namespace,
-    name: skill.name,
+    // Installers use name as a directory. Rows indexed before names were validated fall back
+    // to the namespace's last segment, which comes from a git directory name.
+    name: isSafeDirName(skill.name) ? skill.name : skill.namespace.split("/").pop()!,
     relDir: metadata.directoryPath ?? "",
     sourceUrl: skill.sourceUrl,
   };
@@ -214,13 +214,10 @@ async function discoverSkillsInRepoWithSourceUrls(
   // Map discovered skills to response format
   // Each skill has: repoFullName, repoHtmlUrl, path (e.g., "skills/foo/SKILL.md")
   const resolvedSkills: ResolvedSkill[] = discovered.skills.map((ref) => {
-    // Get skill directory from SKILL.md path (remove /SKILL.md suffix)
-    const skillDir = ref.path.replace(/\/SKILL\.md$/, "");
-    // Extract skill name from the directory path (last segment)
-    const skillName = skillDir.split("/").pop() ?? "";
-    // Construct sourceUrl: GitHub tree URL pointing to skill directory
-    const sourceUrl =
-      `${ref.repoHtmlUrl}/tree/${discovered.defaultBranch}/${skillDir}`;
+    // Skill directory from the SKILL.md path; "" for a skill at the repository root
+    const skillDir = skillDirOf(ref.path);
+    const skillName = skillSlugOf(skillDir, repo);
+    const sourceUrl = skillSourceUrl(ref.repoHtmlUrl, discovered.defaultBranch, skillDir);
     // Namespace format: @owner/repo/skillName
     const namespace = `@${owner}/${repo}/${skillName}`;
 

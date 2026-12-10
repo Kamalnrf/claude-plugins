@@ -7,7 +7,7 @@
  * 3. If missing firstCommitAt → backfill it
  * 4. Update lastCheckedAt
  */
-import { db } from "../db/client.ts";
+import { db, sqlite } from "../db/client.ts";
 import { skills } from "../db/schema.ts";
 import {
   and,
@@ -20,6 +20,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { kv } from "../lib/kv.ts";
+import { evictExpiredCache } from "../lib/cache.ts";
 import { chunkArray } from "../lib/utils.ts";
 import { GitHubClient } from "../lib/github.ts";
 import { type Logger, runJob } from "../lib/logger.ts";
@@ -64,62 +65,32 @@ async function checkSkillExists(rawFileUrl: string): Promise<boolean> {
 }
 
 /**
- * Mark a skill as deleted
+ * Mark a skill deleted and, in the same transaction, promote the oldest copy of its content.
+ * Doing both at once matters: a deleted original and a still-flagged copy are both skipped
+ * by later runs, so a promotion that failed on its own would never be retried.
+ * Returns the promoted namespace, if any.
  */
-async function markSkillDeleted(skillId: string): Promise<void> {
-  await db
-    .update(skills)
-    .set({
-      deleted: true,
-      updatedAt: new Date().toISOString(),
-      lastCheckedAt: new Date().toISOString(),
-    })
-    .where(eq(skills.id, skillId));
-}
-
-/**
- * When an original is deleted, find and promote the oldest duplicate with same contentHash
- * Returns true if a duplicate was promoted
- */
-async function promoteOldestDuplicate(
-  contentHash: string,
-  deletedNamespace: string,
-  log: Logger,
-): Promise<boolean> {
-  // Find duplicates with same content hash, ordered by firstCommitAt
-  const duplicates = await db
-    .select()
-    .from(skills)
-    .where(
-      and(
-        eq(skills.contentHash, contentHash),
-        eq(skills.duplicate, true),
-        eq(skills.deleted, false),
-      ),
-    )
-    .orderBy(asc(skills.firstCommitAt))
-    .limit(1);
-
-  if (duplicates.length === 0) {
-    log.info(`No duplicates to promote for ${deletedNamespace}`);
-    return false;
+async function deleteAndPromote(
+  skill: typeof skills.$inferSelect,
+): Promise<string | null> {
+  const now = new Date().toISOString();
+  const statements = [
+    {
+      sql: `UPDATE skills SET deleted = 1, updated_at = ?, last_checked_at = ? WHERE id = ?`,
+      args: [now, now, skill.id],
+    },
+  ];
+  if (skill.contentHash) {
+    statements.push({
+      sql: `UPDATE skills SET duplicate = 0, updated_at = ?
+            WHERE id = (SELECT id FROM skills WHERE content_hash = ? AND duplicate = 1 AND deleted = 0
+                        ORDER BY first_commit_at ASC LIMIT 1)
+            RETURNING namespace`,
+      args: [now, skill.contentHash],
+    });
   }
-
-  const promoted = duplicates[0];
-
-  // Promote this duplicate to original
-  await db
-    .update(skills)
-    .set({
-      duplicate: false,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(skills.id, promoted.id));
-
-  log.info(
-    `Promoted ${promoted.namespace} as new original (was duplicate of ${deletedNamespace})`,
-  );
-  return true;
+  const results = await sqlite.batch(statements, "write");
+  return (results[1]?.rows[0]?.namespace as string | undefined) ?? null;
 }
 
 /**
@@ -145,13 +116,14 @@ async function backfillFirstCommit(
 ): Promise<boolean> {
   const metadata = JSON.parse(skill.metadata || "{}");
 
-  if (!metadata.repoOwner || !metadata.repoName || !metadata.directoryPath) {
+  // directoryPath is "" for a skill at the repository root
+  if (!metadata.repoOwner || !metadata.repoName || typeof metadata.directoryPath !== "string") {
     return false;
   }
 
   const firstCommitAt = await github.fetchFirstCommitDate(
     `${metadata.repoOwner}/${metadata.repoName}`,
-    `${metadata.directoryPath}/SKILL.md`,
+    metadata.directoryPath ? `${metadata.directoryPath}/SKILL.md` : "SKILL.md",
   );
 
   if (firstCommitAt) {
@@ -228,17 +200,11 @@ export default () => runJob("skill-health", async (log) => {
 
               if (!exists) {
                 log.info(`Skill deleted: ${skill.namespace}`);
-                await markSkillDeleted(skill.id);
+                const promoted = await deleteAndPromote(skill);
                 deletedCount++;
-
-                // Promote oldest duplicate if exists
-                if (skill.contentHash) {
-                  const promoted = await promoteOldestDuplicate(
-                    skill.contentHash,
-                    skill.namespace,
-                    log,
-                  );
-                  if (promoted) promotedCount++;
+                if (promoted) {
+                  log.info(`Promoted ${promoted} as new original (was duplicate of ${skill.namespace})`);
+                  promotedCount++;
                 }
 
                 processedCount++;
@@ -278,6 +244,9 @@ export default () => runJob("skill-health", async (log) => {
     };
 
     await setLastRunState(runState);
+
+    const evicted = await evictExpiredCache();
+    if (evicted > 0) log.info(`Evicted ${evicted} expired cache rows`);
 
     log.info(`Skill health check completed in ${duration}s`, {
       processed: processedCount,

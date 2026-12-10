@@ -45,8 +45,11 @@ bun run job skill-health
 
 ## Moving off Val Town
 
-1. Set the variables above and run `bun alchemy deploy --stage prod` from the repo root, then point `api.claude-plugins.dev` at the Registry Worker.
-2. Run `bun run db:migrate` against Turso. It only adds the `kv` and `github_tokens` tables; existing tables are untouched.
-3. Run `VAL_TOWN_API_KEY=... bun run import:valtown` to copy the search buckets, job checkpoints, and pooled tokens.
-4. Change the GitHub OAuth app's callback URL to `https://api.claude-plugins.dev/token-pool/callback`.
-5. Add the job secrets to GitHub, then turn off the Val Town interval vals so the indexers don't run twice.
+Keep `api.claude-plugins.dev` on Val Town until step 4, so live traffic never reaches a database without the new tables.
+
+1. Run `bun run db:migrate` against Turso. It adds the `kv` and `github_tokens` tables and fixes root-level skills; existing data is otherwise untouched.
+2. Run `VAL_TOWN_API_KEY=... bun run import:valtown` to copy the search buckets, job checkpoints, and pooled tokens.
+3. Set the variables above and run `bun alchemy deploy --stage prod` from the repo root. Check that the Registry Worker's `/api/skills/search?q=pdf` and `/zip?source=<a skill's sourceUrl>` both succeed.
+4. Point `api.claude-plugins.dev` at the Registry Worker.
+5. Change the GitHub OAuth app's callback URL to `https://api.claude-plugins.dev/token-pool/callback`.
+6. Add the job secrets to GitHub, then turn off the Val Town interval vals so the indexers don't run twice.

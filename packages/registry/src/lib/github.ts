@@ -135,7 +135,8 @@ export class GitHubClient {
    * Fetch raw file content from repository
    */
   async fetchFileContent(repoFullName: string, path: string): Promise<string> {
-    const url = `${this.baseUrl}/repos/${repoFullName}/contents/${path}`;
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const url = `${this.baseUrl}/repos/${repoFullName}/contents/${encodedPath}`;
 
     const response = await this.fetchWithRetry(url);
 
@@ -149,7 +150,9 @@ export class GitHubClient {
 
     // Decode base64 content
     if (data.encoding === "base64" && data.content) {
-      return atob(data.content.replace(/\n/g, ""));
+      // atob yields one char per byte; decode the bytes as UTF-8 so non-ASCII text survives
+      const bytes = Uint8Array.from(atob(data.content.replace(/\n/g, "")), (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
     }
 
     throw new Error(`Unexpected content encoding: ${data.encoding}`);
@@ -179,12 +182,10 @@ export class GitHubClient {
       min,
       max,
       maxPerBucket = 950,
-      minSpan = 100,
     }: {
       min: number;
       max: number;
       maxPerBucket?: number;
-      minSpan?: number;
     },
   ): Promise<Array<Bucket>> {
     const query = `${baseQuery} size:${min}..${max}`;
@@ -194,21 +195,25 @@ export class GitHubClient {
       count,
     });
 
-    if (count === 0) return [];
-
-    if (count <= maxPerBucket || (max - min) <= minSpan) {
+    // Keep empty ranges so files that later appear at these sizes still get searched
+    if (count <= maxPerBucket) {
       return [{ min, max, count }];
     }
 
-    // Split the range and recurse
+    // GitHub search returns at most 1,000 results, so split until each range fits
+    if (max <= min) {
+      console.warn(`${count} files have size ${min}; the indexer can only reach 1,000 of them`);
+      return [{ min, max, count }];
+    }
+
     const mid = Math.floor((min + max) / 2);
     const left = await this.findBuckets(
       baseQuery,
-      { min: min, max: mid, maxPerBucket, minSpan },
+      { min: min, max: mid, maxPerBucket },
     );
     const right = await this.findBuckets(
       baseQuery,
-      { min: mid + 1, max: max, maxPerBucket, minSpan },
+      { min: mid + 1, max: max, maxPerBucket },
     );
     return [...left, ...right];
   }
@@ -243,11 +248,27 @@ export class GitHubClient {
         });
 
         await syncTokenHealth(t.id, response);
-        // Handle rate limiting with Retry-After
-        if (response.status === 429 || response.status === 403) {
-          console.log(
-            `Rate limited. with ${t.id}, retrying with new token`,
-          );
+
+        // A revoked token was just removed from the pool; try the next one
+        if (response.status === 401 && attempt < maxRetries) {
+          continue;
+        }
+
+        // Rate limited: a 429, or a 403 that carries Retry-After or an exhausted quota.
+        // Other 403s, like a blocked repository, go back to the caller.
+        const retryAfter = Number(response.headers.get("retry-after"));
+        const isRateLimited = response.status === 429 ||
+          (response.status === 403 &&
+            (retryAfter > 0 || response.headers.get("x-ratelimit-remaining") === "0"));
+        if (isRateLimited && attempt < maxRetries) {
+          console.log(`Rate limited with token ${t.id}, retrying`);
+          // An exhausted core quota marks the token unhealthy, so the next attempt picks another.
+          // Secondary limits and the per-minute search quota keep the token in the pool, so wait
+          // as GitHub asks, or until the search quota resets.
+          const resetIn = Number(response.headers.get("x-ratelimit-reset")) - Math.floor(Date.now() / 1000);
+          const isCore = (response.headers.get("x-ratelimit-resource") ?? "core") === "core";
+          const wait = retryAfter > 0 ? retryAfter : !isCore && resetIn > 0 ? resetIn : 0;
+          if (wait > 0) await this.sleep(Math.min(wait, 60) * 1000);
           continue;
         }
 
@@ -271,27 +292,27 @@ export class GitHubClient {
   }
 
   private async waitForToken(): Promise<void> {
-    const now = Date.now();
-    const elapsed = now - this.lastRefill;
-    if (elapsed >= INTERVAL_MS) {
-      const intervals = Math.floor(elapsed / INTERVAL_MS);
-      this.tokens = Math.min(
-        REQUESTS_PER_INTERVAL,
-        this.tokens + intervals * REQUESTS_PER_INTERVAL,
-      );
-      this.lastRefill = now;
-    }
+    // Loop so a caller that slept still needs a permit; concurrent sleepers would
+    // otherwise all wake and send at once
+    while (true) {
+      const now = Date.now();
+      const elapsed = now - this.lastRefill;
+      if (elapsed >= INTERVAL_MS) {
+        const intervals = Math.floor(elapsed / INTERVAL_MS);
+        this.tokens = Math.min(
+          REQUESTS_PER_INTERVAL,
+          this.tokens + intervals * REQUESTS_PER_INTERVAL,
+        );
+        this.lastRefill = now;
+      }
 
-    if (this.tokens > 0) {
-      this.tokens--;
-      return;
-    }
+      if (this.tokens > 0) {
+        this.tokens--;
+        return;
+      }
 
-    const delay = Math.max(0, INTERVAL_MS - (Date.now() - this.lastRefill));
-    await this.sleep(delay);
-    // After waiting, consume a token
-    if (this.tokens > 0) this.tokens--;
-    else this.tokens = Math.max(0, this.tokens - 1);
+      await this.sleep(Math.max(1, INTERVAL_MS - (Date.now() - this.lastRefill)));
+    }
   }
 
   private sleep(ms: number): Promise<void> {

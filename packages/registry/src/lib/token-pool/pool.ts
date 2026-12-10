@@ -116,6 +116,12 @@ export async function syncTokenHealth(
     return;
   }
 
+  // The pool tracks the core quota, which repository, contents and ZIP requests use.
+  // Code search has its own small per-minute quota; exhausting it must not take the
+  // token away from everything else, and searchCode waits out its reset itself.
+  const resource = response.headers.get("x-ratelimit-resource");
+  if (resource && resource !== "core") return;
+
   // Update rate limits
   await reportUsage(tokenId, parseRateLimitHeaders(response.headers));
 }
