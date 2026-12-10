@@ -1,6 +1,6 @@
 ---
 import { ClientRouter } from 'astro:transitions'
-import Analytics from '@vercel/analytics/astro';
+import { env } from 'cloudflare:workers';
 import "../styles/global.css";
 import { GithubIcon } from "../components/ui/github";
 import { DiscordIcon } from "../components/ui/discord";
@@ -117,7 +117,9 @@ const fullOgImage = ogImage.startsWith('http') ? ogImage : `${siteUrl}${ogImage}
     <main class="min-h-screen">
       <slot />
     </main>
-    <Analytics />
+    {env.CF_WEB_ANALYTICS_TOKEN && (
+      <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: env.CF_WEB_ANALYTICS_TOKEN })}></script>
+    )}
     <script async src="https://platform.twitter.com/widgets.js"></script>
   </body>
 </html>

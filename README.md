@@ -44,7 +44,7 @@ Discovering, installing, and managing plugins and skills across AI coding agents
 
 Explore available Claude Code plugins and agent skills at **[claude-plugins.dev](https://claude-plugins.dev)** or use `skills-installer search` from your terminal.
 
-Our [registry](https://www.val.town/x/kamalnrf/claude-plugins-registry) automatically discovers and indexes all public Claude Code plugins and agent skills on GitHub.
+Our [registry](packages/registry) automatically discovers and indexes all public Claude Code plugins and agent skills on GitHub.
 
 ## Two CLI Tools
 
@@ -120,7 +120,7 @@ npx skills-installer search
 
 ### How It Works
 
-Both tools resolve identifiers via our [registry](https://www.val.town/x/kamalnrf/claude-plugins-registry):
+Both tools resolve identifiers via our [registry](packages/registry):
 
 1. Run install command with identifier (e.g., `@owner/repo/name`)
 2. Registry returns the Git repository URL
@@ -157,7 +157,7 @@ A star helps others discover this project!
 
 As the registry grows, we're approaching GitHub API rate limits (5,000 requests/hour). You can help by sharing a token:
 
-1. Authorize our [OAuth Application](https://kamalnrf--2a4f92a4e90511f0934e42dde27851f2.web.val.run/)
+1. Authorize our [OAuth Application](https://api.claude-plugins.dev/token-pool)
 2. This grants **read-only access to public data only** — no access to private repos or actions on your behalf
 3. Your token joins a pool we rotate through to distribute API load
 
@@ -169,7 +169,7 @@ See [CLI README](packages/cli/README.md) for development instructions.
 
 **Tech stack:**
 - [Bun](https://bun.sh) for CLI
-- [Val Town](https://val.town) for registry API
+- [Hono](https://hono.dev) and [Turso](https://turso.tech) for the registry API
 - [Astro](https://astro.build) for web app
 
 ## Contributing

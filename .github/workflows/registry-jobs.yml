@@ -1,0 +1,46 @@
+# Scheduled registry jobs, formerly Val Town interval vals.
+# Needs repository secrets: DB_API_URL, DB_API_TOKEN, TOKEN_ENCRYPTION_KEY,
+# and optionally AXIOM_TOKEN and AXIOM_DATASET.
+
+name: Registry Jobs
+
+on:
+  schedule:
+    - cron: '0 * * * *'    # plugins-indexer, skills-indexer, skill-health
+    - cron: '30 3 * * *'   # search-buckets
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run
+        required: true
+        type: choice
+        options: [plugins-indexer, skills-indexer, skill-health, search-buckets]
+
+concurrency:
+  group: registry-jobs-${{ github.event.schedule || inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.job) || (github.event.schedule == '30 3 * * *' && '["search-buckets"]' || '["plugins-indexer","skills-indexer","skill-health"]')) }}
+    defaults:
+      run:
+        working-directory: ./packages/registry
+    env:
+      DB_API_URL: ${{ secrets.DB_API_URL }}
+      DB_API_TOKEN: ${{ secrets.DB_API_TOKEN }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      AXIOM_TOKEN: ${{ secrets.AXIOM_TOKEN }}
+      AXIOM_DATASET: ${{ secrets.AXIOM_DATASET }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run job ${{ matrix.job }}

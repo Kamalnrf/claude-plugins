@@ -19,11 +19,16 @@ if (parts.length !== 3) {
 const [owner, marketplace, skillNameRaw] = parts;
 const skillName = skillNameRaw
 const skill = await registryAPI.getSkill(owner, marketplace, skillName);
-const markdown = await fetch(skill.metadata.rawFileUrl).then(res => res.text())
 
+// Crawlers keep requesting deleted skills; cache the 404 so each one costs one function run per hour
 if (!skill) {
-  return Astro.redirect("/404");
+  return new Response("Skill not found", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=0, s-maxage=3600" },
+  });
 }
+
+const markdown = await fetch(skill.metadata.rawFileUrl).then(res => res.text())
 
 const pageTitle = `${skill.name} - Agent Skills`;
 const pageDescription = skill.description || `Install and use ${skill.name} for Claude, Cursor, OpenCode, Codex, and more AI coding assistants`;
@@ -32,8 +37,8 @@ const canonicalUrl = `https://claude-plugins.dev/skills/${slug}`;
 const keywords = `Agent Skills, ${skill.name}, ${owner}, ${marketplace}, Claude, Claude Code, Cursor, VS Code, OpenCode, Amp Code, Codex, Letta, Goose, AI development tools, agentskills.io`;
 const ogImageAlt = `${skill.name} - Agent skill for AI coding assistants with ${skill.stars} stars and ${skill.installs} installs`;
 
-// Cache for 6 hours with 12 hour stale-while-revalidate
-Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=21600, stale-while-revalidate=43200');
+// Cache for a day, then serve stale for up to a week while one request refreshes it in the background
+Astro.response.headers.set('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=86400, stale-while-revalidate=604800');
 ---
 
 <MarketplaceLayout

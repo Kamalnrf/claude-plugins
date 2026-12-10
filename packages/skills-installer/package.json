@@ -17,12 +17,12 @@
     "publish:npm": "bun run build && npm publish"
   },
   "dependencies": {
-    "@clack/prompts": "^0.7.0",
-    "giget": "^2.0.0",
+    "@clack/prompts": "^1.9.0",
+    "giget": "^3.3.1",
     "picocolors": "^1.1.1"
   },
   "devDependencies": {
-    "bun-types": "latest"
+    "@types/bun": "^1.4.5"
   },
   "keywords": [
     "skills",
@@ -46,5 +46,8 @@
     "installer"
   ],
   "author": "Kamal <https://github.com/Kamalnrf>",
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.12.0"
+  }
 }

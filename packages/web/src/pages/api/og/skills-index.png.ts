@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { ImageResponse } from '@vercel/og';
+import { ImageResponse } from '@cf-wasm/og';
 
 export const GET: APIRoute = async () => {
   const html = {
@@ -116,8 +116,8 @@ export const GET: APIRoute = async () => {
     width: 1200,
     height: 630,
     headers: {
-      // Cache for 24 hours with 48 hour stale-while-revalidate
-      'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=172800',
+      // Cache for a week, then serve stale for up to 30 days while one request refreshes it
+      'Cache-Control': 'public, s-maxage=604800, stale-while-revalidate=2592000',
     },
   });
 };
