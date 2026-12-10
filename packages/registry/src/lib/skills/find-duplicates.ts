@@ -33,6 +33,11 @@ export async function findDuplicates(
     priorSkills.push(...results);
   }
 
+  // Copies first indexed in the same batch aren't stored yet, so compare them with each other too
+  priorSkills.push(
+    ...skillsToCheck.map((s) => ({ ...s, firstCommitAt: s.firstCommitAt.toISOString() })),
+  );
+
   for (const skill of skillsToCheck) {
     const hasPrior = priorSkills.some((prior) => {
       if (!prior.firstCommitAt) return false;

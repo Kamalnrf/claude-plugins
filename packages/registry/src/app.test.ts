@@ -42,3 +42,25 @@ test("install increments the count read back by the skill route", async () => {
   const stats = await (await app.request("/api/skills/anthropics/claude-code/frontend-design/stats")).json();
   expect(stats.installs.total).toBe(1);
 });
+
+test("plugin resolution is never cached, so every install counts a download", async () => {
+  const { sqlite } = await import("./db/client.ts");
+  await sqlite.execute(`INSERT INTO plugins (id, name, namespace, git_url, author)
+    VALUES ('p', 'toolkit', '@acme/market', 'https://github.com/acme/market.git', 'acme')`);
+  const res = await app.request("/api/resolve/acme/market/toolkit");
+  expect(res.status).toBe(200);
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  // Other reads stay cacheable
+  const search = await app.request("/api/skills/search?q=pdf");
+  expect(search.headers.get("Cache-Control")).toBe("public, max-age=300");
+});
+
+test("copies indexed together keep only the oldest as the original", async () => {
+  const { findDuplicates } = await import("./lib/skills/find-duplicates.ts");
+  const dupes = await findDuplicates([
+    { namespace: "@new/b/x", contentHash: "fresh", firstCommitAt: new Date("2024-01-01") },
+    { namespace: "@new/a/x", contentHash: "fresh", firstCommitAt: new Date("2023-01-01") },
+    { namespace: "@new/c/x", contentHash: "fresh", firstCommitAt: new Date("2025-01-01") },
+  ]);
+  expect([...dupes].sort()).toEqual(["@new/b/x", "@new/c/x"]);
+});

@@ -16,10 +16,13 @@ export const app = new Hono<LoggerEnv>();
 app.use("*", cors());
 app.use("*", loggerMiddleware("claude-plugins-registry"));
 
-// Registry data changes at most hourly, so let browsers and CDNs reuse GETs briefly
+// Registry data changes at most hourly, so let browsers and CDNs reuse GETs briefly.
+// Plugin resolution counts a download on every call, so a cached response would lose it.
 app.get("/api/*", async (c, next) => {
   await next();
-  if (c.res.ok) c.header("Cache-Control", "public, max-age=300");
+  if (!c.res.ok) return;
+  const countsDownload = c.req.path.startsWith("/api/resolve/");
+  c.header("Cache-Control", countsDownload ? "no-store" : "public, max-age=300");
 });
 
 app.onError((err, c) => {
