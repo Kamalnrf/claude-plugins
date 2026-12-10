@@ -170,7 +170,8 @@ const statements = [
   // ...retire legacy rows whose fixed name already exists...
   `UPDATE skills SET deleted = 1
   WHERE ${LEGACY_ROOT}
-    AND EXISTS (SELECT 1 FROM skills fixed WHERE fixed.namespace = ${FIXED_NAMESPACE.replaceAll("metadata", "skills.metadata")})`,
+    AND EXISTS (SELECT 1 FROM skills fixed WHERE fixed.id != skills.id
+      AND fixed.namespace = ${FIXED_NAMESPACE.replaceAll("metadata", "skills.metadata")})`,
   // ...and rewrite the rest
   `UPDATE skills SET
     namespace = ${FIXED_NAMESPACE},

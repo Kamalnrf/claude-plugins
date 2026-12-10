@@ -11,7 +11,8 @@ import {
 
 /** Everything after owner/repo/tree/, so a repo or directory named "tree" stays whole */
 function afterTree(sourceUrl: string): string {
-  return sourceUrl.match(/github\.com\/[^/]+\/[^/]+\/tree\/(.*)$/)?.[1] ?? "";
+  // [\s\S] so a directory name with a line break still matches
+  return sourceUrl.match(/github\.com\/[^/]+\/[^/]+\/tree\/([\s\S]*)$/)?.[1] ?? "";
 }
 
 export class GitHubClient {

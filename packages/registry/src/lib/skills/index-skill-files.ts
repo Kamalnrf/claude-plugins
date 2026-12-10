@@ -305,11 +305,21 @@ export async function indexSkillFiles(
   };
 
   // Write originals first, and hold back a copy whose original failed to store this run:
-  // stored as a duplicate, it would stay hidden behind an original that doesn't exist
+  // stored as a duplicate, it would stay hidden behind an original that doesn't exist.
+  // Another original with the same content (stored already, or in the same write) still counts.
   const ordered = [...skillRecords].sort((a, b) => Number(a.duplicate) - Number(b.duplicate));
   const unstoredHashes = new Set<string>();
+  const storedHashes = new Set(
+    allProcessedSkills
+      .filter((s) => !needsWrite(s) && !duplicateNamespaces.has(s.namespace))
+      .map((s) => s.contentHash),
+  );
   for (const batch of chunkArray(ordered, 100)) {
-    const held = batch.filter((r) => r.duplicate && unstoredHashes.has(r.contentHash!));
+    const batchOriginals = new Set(batch.filter((r) => !r.duplicate).map((r) => r.contentHash));
+    const held = batch.filter((r) =>
+      r.duplicate && unstoredHashes.has(r.contentHash!) &&
+      !storedHashes.has(r.contentHash!) && !batchOriginals.has(r.contentHash)
+    );
     markFailed(held, "Original not stored");
     const chunk = batch.filter((r) => !held.includes(r));
     if (chunk.length === 0) continue;
@@ -337,6 +347,7 @@ export async function indexSkillFiles(
         .run();
 
       result.indexed += chunk.length;
+      for (const record of chunk) if (!record.duplicate) storedHashes.add(record.contentHash!);
     } catch (dbError) {
       log.error(`Failed to upsert skill batch`, { error: String(dbError) });
       markFailed(chunk, "Database error");

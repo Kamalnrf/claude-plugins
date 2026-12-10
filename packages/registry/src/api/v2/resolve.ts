@@ -78,7 +78,8 @@ function parseTarget(input: string): {
   cleaned = cleaned.replace(/^@/, "");
 
   // A root skill's URL is the branch itself, or its SKILL.md
-  const rootMatch = cleaned.match(/^([\w.-]+)\/([\w.-]+)\/(?:tree|blob)\/[^/]+(?:\/SKILL\.md)?\/?$/);
+  // (tree/<branch>/SKILL.md is a directory named SKILL.md, so it stays on the directory path)
+  const rootMatch = cleaned.match(/^([\w.-]+)\/([\w.-]+)\/(?:tree\/[^/]+\/?|blob\/[^/]+\/SKILL\.md)$/);
   if (rootMatch) {
     const [, owner, repo] = rootMatch;
     return { kind: "skill", owner: owner!, repo: repo!, skill: repo!, normalized: `${owner}/${repo}/${repo}` };

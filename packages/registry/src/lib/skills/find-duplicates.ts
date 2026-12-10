@@ -27,8 +27,9 @@ export async function findDuplicates(
         firstCommitAt: skills.firstCommitAt,
       })
       .from(skills)
-      // A deleted original no longer hides its copies
-      .where(and(inArray(skills.contentHash, hashChunk), eq(skills.deleted, false)));
+      // Only a live, visible original hides copies. A hidden copy can't: once its original
+      // changes, it would hide the new copy and leave no visible version.
+      .where(and(inArray(skills.contentHash, hashChunk), eq(skills.deleted, false), eq(skills.duplicate, false)));
 
     priorSkills.push(...results);
   }
