@@ -68,7 +68,9 @@ export async function indexSkillFiles(
       }
 
       const directoryPath = skillDirOf(ref.path);
-      const rawFileUrl = `https://raw.githubusercontent.com/${ref.repoFullName}/${repoMetadata.default_branch}/${ref.path}`;
+      // Encode each segment, so a directory like "c#-helper" isn't cut off at the "#"
+      const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+      const rawFileUrl = `https://raw.githubusercontent.com/${ref.repoFullName}/${encodePath(repoMetadata.default_branch)}/${encodePath(ref.path)}`;
       const [repoOwner, repoName] = ref.repoFullName.split("/");
 
       const dbSkill = transformToDbSkill(
