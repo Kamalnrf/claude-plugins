@@ -12,7 +12,14 @@ import {
 /** Everything after owner/repo/tree/, so a repo or directory named "tree" stays whole */
 function afterTree(sourceUrl: string): string {
   // [\s\S] so a directory name with a line break still matches
-  return sourceUrl.match(/github\.com\/[^/]+\/[^/]+\/tree\/([\s\S]*)$/)?.[1] ?? "";
+  const path = sourceUrl.match(/github\.com\/[^/]+\/[^/]+\/tree\/([\s\S]*)$/)?.[1] ?? "";
+  // GitHub's tree lists plain names, so decode a browser-copied "my%20skill". The registry's own
+  // URLs aren't encoded, so a name with a literal "%" that doesn't decode is kept as it is.
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 export class GitHubClient {
