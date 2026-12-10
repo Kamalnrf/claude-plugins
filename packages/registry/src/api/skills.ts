@@ -12,6 +12,7 @@ import { sanitizeFtsQuery } from "../lib/utils.ts";
 import { GitHubClient } from "../lib/github.ts";
 import { discoverSkillsInRepo } from "../lib/skills/discover.ts";
 import { indexSkillFiles } from "../lib/skills/index-skill-files.ts";
+import { skillDirOf, skillSlugOf } from "../lib/skills/skill-parser.ts";
 
 const github = new GitHubClient();
 
@@ -135,11 +136,9 @@ export async function installSkill(c: Context) {
       const discovered = await discoverSkillsInRepo(github, repoFullName);
 
       // Find the specific skill in discovered results
-      const targetSkillRef = discovered.skills.find((s) => {
-        const skillDir = s.path.replace(/\/SKILL\.md$/, "");
-        const name = skillDir.split("/").pop() ?? "";
-        return name === skillName;
-      });
+      const targetSkillRef = discovered.skills.find(
+        (s) => skillSlugOf(skillDirOf(s.path), repo) === skillName,
+      );
 
       if (targetSkillRef) {
         // Index just this skill
