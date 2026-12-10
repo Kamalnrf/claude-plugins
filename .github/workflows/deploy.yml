@@ -43,7 +43,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun alchemy deploy --no-input --stage ${{ env.STAGE }}
+      - run: bun alchemy deploy --no-input --yes --stage ${{ env.STAGE }}
 
   cleanup:
     if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
@@ -54,4 +54,4 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun alchemy destroy --no-input --stage ${{ env.STAGE }}
+      - run: bun alchemy destroy --no-input --yes --stage ${{ env.STAGE }}
