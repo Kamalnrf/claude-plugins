@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ params }) => {
 		const skill = await registryAPI.getSkill(owner, marketplace, skillName);
 
 		if (!skill) {
-			return new Response("Skill not found", { status: 404 });
+			return new Response("Skill not found", { status: 404, headers: { "Cache-Control": "public, s-maxage=3600" } });
 		}
 
 		const html = {
@@ -226,8 +226,8 @@ export const GET: APIRoute = async ({ params }) => {
 			width: 1200,
 			height: 630,
 			headers: {
-				// Cache for 24 hours with 48 hour stale-while-revalidate
-				'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=172800',
+				// Cache for a week, then serve stale for up to 30 days while one request refreshes it
+				'Cache-Control': 'public, s-maxage=604800, stale-while-revalidate=2592000',
 			},
 		});
 	} catch (error) {

@@ -271,11 +271,15 @@ export class RegistryAPI {
 		owner: string,
 		marketplace: string,
 		skillName: string,
-	): Promise<Skill> {
+	): Promise<Skill | null> {
 		const url = `${REGISTRY_BASE}/api/skills/${owner}/${marketplace}/${skillName}`;
 		const response = await fetchWithRetry(url, {
 			headers: { Accept: "application/json" },
 		});
+
+		if (response.status === 404) {
+			return null;
+		}
 
 		if (!response.ok) {
 			throw new Error(`Skill not found: ${response.status}`);
