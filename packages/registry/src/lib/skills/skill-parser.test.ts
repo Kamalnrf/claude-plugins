@@ -51,3 +51,14 @@ describe("transformToDbSkill", () => {
     expect(skill.sourceUrl).toBe("https://github.com/o/repo/tree/main/skills/pdf");
   });
 });
+
+test("discovery lists only files named exactly SKILL.md", async () => {
+  const { filterSkillFiles } = await import("./discover.ts");
+  const paths = ["SKILL.md", "skills/pdf/SKILL.md", "skills/pdf/OLD_SKILL.md", "MY-SKILL.md", "docs/SKILL.md.bak"];
+  const refs = filterSkillFiles({
+    repoFullName: "a/r",
+    repoHtmlUrl: "https://github.com/a/r",
+    files: paths.map((path) => ({ path, type: "blob" })),
+  } as any);
+  expect(refs.map((r) => r.path)).toEqual(["SKILL.md", "skills/pdf/SKILL.md"]);
+});

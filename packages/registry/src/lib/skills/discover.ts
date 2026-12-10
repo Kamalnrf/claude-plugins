@@ -13,7 +13,8 @@ export function filterSkillFiles(
   repoFiles: ListRepoFilesResult,
 ): SkillFileRef[] {
   return repoFiles.files
-    .filter((f) => f.type === "blob" && f.path.endsWith("SKILL.md"))
+    // Exactly SKILL.md, at the root or in a directory; not OLD_SKILL.md
+    .filter((f) => f.type === "blob" && /(^|\/)SKILL\.md$/.test(f.path))
     .map((f) => ({
       repoFullName: repoFiles.repoFullName,
       repoHtmlUrl: repoFiles.repoHtmlUrl,
