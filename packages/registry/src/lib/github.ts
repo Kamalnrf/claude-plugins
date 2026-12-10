@@ -237,6 +237,8 @@ export class GitHubClient {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${t.token}`,
             "X-GitHub-Api-Version": this.apiVersion,
+            // GitHub rejects requests without one, and Workers' fetch doesn't add it
+            "User-Agent": "claude-plugins-registry",
           },
         });
 

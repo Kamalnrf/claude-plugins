@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { ImageResponse } from "@vercel/og";
+import { ImageResponse } from "@cf-wasm/og";
 import { registryAPI } from "../../../../lib/api";
 
 export const GET: APIRoute = async ({ params }) => {

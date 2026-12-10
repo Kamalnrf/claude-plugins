@@ -75,6 +75,8 @@ export class GitHubClient {
           headers.set("Accept", "application/vnd.github+json");
         }
         headers.set("X-GitHub-Api-Version", this.apiVersion);
+        // GitHub rejects requests without one, and Workers' fetch doesn't add it
+        headers.set("User-Agent", "claude-plugins-registry");
 
         const response = await fetch(url, { ...options, headers });
 

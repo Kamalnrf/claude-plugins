@@ -2,7 +2,7 @@
 
 The API behind [claude-plugins.dev](https://claude-plugins.dev), `claude-plugins`, and `skills-installer`. It indexes Claude Code plugins and agent skills from GitHub, serves search and resolution, streams skills as ZIP files, and runs the GitHub token pool. It replaces the `claude-plugins-registry`, `github-zip-api`, `token-pool`, and `axiom-logger` vals on Val Town.
 
-It is a [Hono](https://hono.dev) app on Bun with a [Turso](https://turso.tech) (libSQL) database. Scheduled jobs run from GitHub Actions ([registry-jobs.yml](../../.github/workflows/registry-jobs.yml)).
+It is a [Hono](https://hono.dev) app with a [Turso](https://turso.tech) (libSQL) database. It runs on Bun locally and as a Cloudflare Worker in production, deployed with the rest of the site by [`alchemy.run.ts`](../../alchemy.run.ts). Scheduled jobs run from GitHub Actions ([registry-jobs.yml](../../.github/workflows/registry-jobs.yml)).
 
 ## Run locally
 
@@ -21,7 +21,7 @@ bun run job skill-health
 | `TOKEN_ENCRYPTION_KEY` | Decrypting pooled GitHub tokens. Must match the val's key, or imported tokens can't be read |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Token pool OAuth app |
 | `AXIOM_TOKEN`, `AXIOM_DATASET` | Optional. Without them, logs only go to stdout |
-| `PORT` | HTTP port, default 3000 |
+| `PORT` | HTTP port for `bun run dev`, default 3000 |
 
 ## Routes
 
@@ -45,7 +45,7 @@ bun run job skill-health
 
 ## Moving off Val Town
 
-1. Deploy `bun run start` with the variables above, and point `api.claude-plugins.dev` at it.
+1. Set the variables above and run `bun alchemy deploy --stage prod` from the repo root, then point `api.claude-plugins.dev` at the Registry Worker.
 2. Run `bun run db:migrate` against Turso. It only adds the `kv` and `github_tokens` tables; existing tables are untouched.
 3. Run `VAL_TOWN_API_KEY=... bun run import:valtown` to copy the search buckets, job checkpoints, and pooled tokens.
 4. Change the GitHub OAuth app's callback URL to `https://api.claude-plugins.dev/token-pool/callback`.

@@ -3,14 +3,13 @@
   "type": "module",
   "version": "0.0.1",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
+    "dev": "cd ../.. && alchemy dev",
+    "deploy": "cd ../.. && alchemy deploy",
     "astro": "astro"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
-    "@astrojs/vercel": "^12.0.0",
+    "@cf-wasm/og": "0.5.0",
     "@radix-ui/react-separator": "^1.2.3",
     "@radix-ui/react-slot": "^1.5.3",
     "@radix-ui/react-tabs": "^1.2.4",
@@ -18,7 +17,6 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
     "@types/sanitize-html": "^2.16.2",
-    "@vercel/og": "^0.8.5",
     "astro": "^7.4.14",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

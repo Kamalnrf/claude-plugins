@@ -1,0 +1,56 @@
+# Deploys the site and registry to Cloudflare with alchemy.run.ts:
+# `prod` on pushes to main, a `pr-<number>` preview per pull request, destroyed when it closes.
+# Skipped until the repository variable CLOUDFLARE_ACCOUNT_ID is set.
+# Needs secrets CLOUDFLARE_API_TOKEN, DB_API_URL, DB_API_TOKEN, TOKEN_ENCRYPTION_KEY,
+# and optionally GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, AXIOM_TOKEN, AXIOM_DATASET, CF_WEB_ANALYTICS_TOKEN.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  STAGE: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'prod' }}
+  CI: true
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+jobs:
+  deploy:
+    # Fork PRs get no secrets, so they can't deploy previews
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event.action != 'closed' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      DB_API_URL: ${{ secrets.DB_API_URL }}
+      DB_API_TOKEN: ${{ secrets.DB_API_TOKEN }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      GITHUB_CLIENT_ID: ${{ secrets.GITHUB_CLIENT_ID }}
+      GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
+      AXIOM_TOKEN: ${{ secrets.AXIOM_TOKEN }}
+      AXIOM_DATASET: ${{ secrets.AXIOM_DATASET }}
+      CF_WEB_ANALYTICS_TOKEN: ${{ secrets.CF_WEB_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun alchemy deploy --no-input --stage ${{ env.STAGE }}
+
+  cleanup:
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun alchemy destroy --no-input --stage ${{ env.STAGE }}

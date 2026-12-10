@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
-import { REGISTRY_BASE } from "../../lib/api";
+import { waitUntil } from "cloudflare:workers";
+import { REGISTRY_BASE, registryFetch } from "../../lib/api";
 
 export const GET: APIRoute = async ({ request }) => {
 	const url = new URL(request.url);
@@ -34,7 +35,7 @@ export const GET: APIRoute = async ({ request }) => {
 
 	// 3. Fetch skill to get sourceUrl
 	try {
-		const skillResponse = await fetch(
+		const skillResponse = await registryFetch(
 			`${REGISTRY_BASE}/api/skills/${owner}/${marketplace}/${skillName}`,
 		);
 
@@ -49,7 +50,7 @@ export const GET: APIRoute = async ({ request }) => {
 
 		// 4. Proxy to the registry's zip endpoint
 		const zipUrl = `${REGISTRY_BASE}/zip?source=${encodeURIComponent(skill.sourceUrl)}`;
-		const zipResponse = await fetch(zipUrl);
+		const zipResponse = await registryFetch(zipUrl);
 
 		if (!zipResponse.ok) {
 			return new Response(
@@ -58,11 +59,13 @@ export const GET: APIRoute = async ({ request }) => {
 			);
 		}
 
-		// 5. Track install ONLY after successful zip fetch (fire-and-forget)
-		fetch(
-			`${REGISTRY_BASE}/api/skills/${owner}/${marketplace}/${skillName}/install`,
-			{ method: "POST" },
-		).catch((err) => console.error("Tracking failed:", err));
+		// 5. Track install ONLY after successful zip fetch, without delaying the download
+		waitUntil(
+			registryFetch(
+				`${REGISTRY_BASE}/api/skills/${owner}/${marketplace}/${skillName}/install`,
+				{ method: "POST" },
+			).catch((err) => console.error("Tracking failed:", err)),
+		);
 
 		// 6. Stream response
 		return new Response(zipResponse.body, {

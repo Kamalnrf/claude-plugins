@@ -1,8 +1,25 @@
+import { env } from "cloudflare:workers";
+
 const DEFAULT_REGISTRY_BASE = "https://api.claude-plugins.dev";
 
 export const REGISTRY_BASE = (
-	import.meta.env.REGISTRY_API_URL || DEFAULT_REGISTRY_BASE
+	env.REGISTRY_API_URL || DEFAULT_REGISTRY_BASE
 ).replace(/\/$/, "");
+
+/**
+ * Fetch from the registry. When the registry Worker is bound, calls go through the
+ * service binding: Workers on one account can't reach each other over workers.dev,
+ * and a bound call isn't billed as a second request.
+ */
+export function registryFetch(
+	input: string | URL,
+	init?: RequestInit,
+): Promise<Response> {
+	const isRegistry = String(input).startsWith(REGISTRY_BASE);
+	return isRegistry && env.REGISTRY
+		? env.REGISTRY.fetch(String(input), init)
+		: fetch(input, init);
+}
 const MAX_RETRIES = 3;
 const INITIAL_DELAY_MS = 500; // Exponential backoff: 500ms, 1000ms, 2000ms
 
@@ -28,7 +45,7 @@ async function fetchWithRetry(
 
 	for (let attempt = 0; attempt < retries; attempt++) {
 		try {
-			const response = await fetch(url, mergedOptions);
+			const response = await registryFetch(url, mergedOptions);
 			return response;
 		} catch (error) {
 			lastError = error as Error;

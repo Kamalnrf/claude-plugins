@@ -88,7 +88,13 @@ export function loggerMiddleware(name: string): MiddlewareHandler<LoggerEnv> {
       await next();
     } finally {
       log.info("request completed", { status: c.res.status, duration: Date.now() - startTime });
-      log.flush();
+      const flushing = log.flush();
+      try {
+        // Workers cancel work still pending after the response unless it is registered here
+        c.executionCtx.waitUntil(flushing);
+      } catch {
+        // Bun has no execution context and keeps the process alive anyway
+      }
     }
   };
 }

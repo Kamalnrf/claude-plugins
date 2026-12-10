@@ -6,15 +6,22 @@
   ],
   "module": "index.ts",
   "scripts": {
-    "web:dev": "cd packages/web && bun run dev",
-    "web:build": "cd packages/web && bun run build",
+    "dev": "alchemy dev",
+    "deploy": "alchemy deploy",
+    "web:dev": "alchemy dev",
     "cli:dev": "cd packages/cli && bun run dev",
     "cli:build": "cd packages/cli && bun run build",
     "registry:dev": "cd packages/registry && bun run dev"
   },
   "type": "module",
   "devDependencies": {
-    "@types/bun": "^1.4.5"
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@effect/platform-bun": "~4.2.0",
+    "@types/bun": "^1.4.5",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "~4.2.1"
   },
   "peerDependencies": {
     "typescript": "^5"
